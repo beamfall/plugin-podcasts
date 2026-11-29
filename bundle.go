@@ -194,6 +194,16 @@ func Bundle() sdk.Bundle {
 					// is a later layer. They are intentionally
 					// not mapped here rather than silently no-op'd.
 				},
+				// Podcasting 2.0 item documents: the host fetches the linked
+				// chapters JSON and transcript within its egress limits,
+				// turns chapters into chapter Markers and serves the
+				// transcript as timed text, writing its plain text to the
+				// searchable transcript field. An item may list several
+				// transcripts; the host prefers the richest format.
+				DocumentMap: map[string]sdk.DocumentMapping{
+					sdk.DocumentKindChapters:   {Element: "podcast:chapters"},
+					sdk.DocumentKindTranscript: {Element: "podcast:transcript", TextField: "transcript"},
+				},
 				Transforms: map[string]string{
 					"media.date":     "date-from-rfc822",
 					"media.duration": "seconds-from-clock",

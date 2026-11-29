@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	podcasts "github.com/beamfall/plugin-podcasts"
+	sdk "github.com/beamfall/plugin-sdk"
 	sdktest "github.com/beamfall/plugin-sdk/sdktest"
 )
 
@@ -192,4 +193,23 @@ func TestBundleTranscriptAndNumberingFields(t *testing.T) {
 	if len(want) != 0 {
 		t.Errorf("missing MediaFields %v", want)
 	}
+}
+
+// TestBundleFeedDocumentMap: the feed scraper maps Podcasting 2.0 chapters
+// and transcripts, routing transcript text to the transcript field.
+func TestBundleFeedDocumentMap(t *testing.T) {
+	for _, scraper := range podcasts.Bundle().Scrapers {
+		if scraper.ID != "feed" {
+			continue
+		}
+		want := map[string]sdk.DocumentMapping{
+			sdk.DocumentKindChapters:   {Element: "podcast:chapters"},
+			sdk.DocumentKindTranscript: {Element: "podcast:transcript", TextField: "transcript"},
+		}
+		if !reflect.DeepEqual(scraper.DocumentMap, want) {
+			t.Fatalf("feed DocumentMap = %+v, want %+v", scraper.DocumentMap, want)
+		}
+		return
+	}
+	t.Fatal("no feed scraper")
 }
