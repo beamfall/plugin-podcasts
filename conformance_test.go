@@ -78,11 +78,13 @@ func TestBundleStructuralFields(t *testing.T) {
 			id: "feed", displayName: "Podcast Feed (RSS)", kind: "rss",
 			endpoint: "https://feed.invalid", lookupTemplate: "{id}",
 			fieldMap: map[string]string{
-				"title":          "item.title",
-				"summary":        "item.description",
-				"media.date":     "item.pubDate",
-				"media.duration": "item.itunes:duration",
-				"media.guid":     "item.guid",
+				"title":                "item.title",
+				"summary":              "item.description",
+				"media.date":           "item.pubDate",
+				"media.duration":       "item.itunes:duration",
+				"media.guid":           "item.guid",
+				"media.season":         "item.itunes:season",
+				"media.episode-number": "item.itunes:episode",
 			},
 			artworkMap: map[string]string{
 				"poster": "channel.itunes:image.href",
@@ -169,5 +171,25 @@ func TestBundleStructuralFields(t *testing.T) {
 	}
 	if len(importers) != len(wantImporters) {
 		t.Errorf("Bundle().Importers has %d entries, want %d", len(importers), len(wantImporters))
+	}
+}
+
+// TestBundleTranscriptAndNumberingFields: the transcript field is searchable
+// text, and season and episode-number are numbers (CORE-2965).
+func TestBundleTranscriptAndNumberingFields(t *testing.T) {
+	want := map[string]struct {
+		typ        string
+		searchable bool
+	}{"transcript": {"text", true}, "season": {"number", false}, "episode-number": {"number", false}}
+	for _, field := range podcasts.Bundle().MediaFields {
+		if w, ok := want[field.Name]; ok {
+			if field.Type != w.typ || field.Searchable != w.searchable {
+				t.Errorf("MediaField %s = %s searchable %v, want %s searchable %v", field.Name, field.Type, field.Searchable, w.typ, w.searchable)
+			}
+			delete(want, field.Name)
+		}
+	}
+	if len(want) != 0 {
+		t.Errorf("missing MediaFields %v", want)
 	}
 }

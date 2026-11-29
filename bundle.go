@@ -47,8 +47,14 @@ func Bundle() sdk.Bundle {
 				Label: sdk.LocaleString{"en": "Duration", "fr": "Durée"}},
 			{Name: "guid", Type: "text",
 				Label: sdk.LocaleString{"en": "Episode GUID", "fr": "GUID de l'épisode"}},
-			{Name: "transcript", Type: "text",
+			// The transcript's plain text, written by the host from the
+			// item's linked transcript (DocumentMap below) and searchable.
+			{Name: "transcript", Type: "text", Searchable: true,
 				Label: sdk.LocaleString{"en": "Transcript", "fr": "Transcription"}},
+			{Name: "season", Type: "number",
+				Label: sdk.LocaleString{"en": "Season", "fr": "Saison"}},
+			{Name: "episode-number", Type: "number",
+				Label: sdk.LocaleString{"en": "Episode number", "fr": "Numéro d'épisode"}},
 		},
 		// Podcast episodes resume mid-play — the one place the audio
 		// no-resume default is wrong (resume eligibility is declarative,
@@ -176,6 +182,11 @@ func Bundle() sdk.Bundle {
 					"media.date":     "item.pubDate",
 					"media.duration": "item.itunes:duration",
 					"media.guid":     "item.guid",
+					// itunes:season and itunes:episode are the numbering
+					// Apple requires and most feeds carry; podcast:season and
+					// podcast:episode usually repeat them.
+					"media.season":         "item.itunes:season",
+					"media.episode-number": "item.itunes:episode",
 					// Show (container entity) fields (channel.title,
 					// channel.description, channel.itunes:author) belong on the
 					// `show` Entity, which FieldMap cannot target — entity
