@@ -44,7 +44,9 @@ func ParseOvercastState(r io.Reader) ([]ItemState, error) {
 }
 
 func collectState(in opmlOutline, feedURL string, states *[]ItemState) error {
-	if in.XMLURL != "" {
+	// A blank xmlUrl names no feed: keep the enclosing one, as the streaming
+	// importer (streamOPMLFile) does.
+	if strings.TrimSpace(in.XMLURL) != "" {
 		parsed, err := readSafeFeedURL(strings.TrimSpace(in.XMLURL))
 		if err != nil {
 			return err
