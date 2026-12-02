@@ -320,8 +320,8 @@ def tool_pin_errors(root_go_mod: str, root_go_sum: str, tools_go_mod: str, tools
     if directives.count("tool golang.org/x/vuln/cmd/govulncheck") != 1:
         errors.append("tools/go.mod must declare govulncheck exactly once")
     vuln_requirements = [line for line in directives if re.match(r"^golang\.org/x/vuln\s", line)]
-    if vuln_requirements != ["golang.org/x/vuln v1.6.0 // indirect"]:
-        errors.append("tools/go.mod must pin golang.org/x/vuln v1.6.0")
+    if vuln_requirements != ["golang.org/x/vuln v1.10.0 // indirect"]:
+        errors.append("tools/go.mod must pin golang.org/x/vuln v1.10.0")
     if any(re.match(r"^(replace|exclude)\s+golang\.org/x/vuln(?:\s|$)", line) for line in directives):
         errors.append("tools/go.mod must not replace or exclude the reviewed golang.org/x/vuln module")
     if re.search(r"^\s*golang\.org/x/vuln\s", root_go_mod, re.MULTILINE):
@@ -329,12 +329,12 @@ def tool_pin_errors(root_go_mod: str, root_go_sum: str, tools_go_mod: str, tools
     if re.search(r"^golang\.org/x/vuln\s", root_go_sum, re.MULTILINE):
         errors.append("root go.sum must not contain golang.org/x/vuln checksums")
     expected_sums = {
-        "golang.org/x/vuln v1.6.0 h1:FeMO9Rm/HwyduOztbvKcOw+zvDEPr4I4aQNSfevFcKY=",
-        "golang.org/x/vuln v1.6.0/go.mod h1:bWlG2493/sjR7ksvicBgMrznH3eYQEyK8ifUYBrqUbg=",
+        "golang.org/x/vuln v1.10.0 h1:W/Im35AGknunDiqBysVe9VoMfaeTJE7lptrD+1s//aE=",
+        "golang.org/x/vuln v1.10.0/go.mod h1:kNpckBWtSQiR+USd0ZgdhJCCWf/ZXOl1+n3Wybcj8eE=",
     }
     actual_sums = {line for line in tools_go_sum.splitlines() if line.startswith("golang.org/x/vuln ")}
     if actual_sums != expected_sums:
-        errors.append("tools/go.sum must contain only the reviewed golang.org/x/vuln v1.6.0 checksums")
+        errors.append("tools/go.sum must contain only the reviewed golang.org/x/vuln v1.10.0 checksums")
     return errors
 
 
@@ -381,7 +381,7 @@ class GateContractTest(unittest.TestCase):
                 "go run golang.org/x/vuln/cmd/govulncheck@latest ./...",
             )
         )
-        unpinned = self.tools_go_mod.replace("golang.org/x/vuln v1.6.0", "golang.org/x/vuln v1.7.0")
+        unpinned = self.tools_go_mod.replace("golang.org/x/vuln v1.10.0", "golang.org/x/vuln v1.6.0")
         self.assertTrue(tool_pin_errors(self.root_go_mod, self.root_go_sum, unpinned, self.tools_go_sum))
 
     def test_aggregator_cannot_detach_or_accept_failed_results(self) -> None:
