@@ -2,11 +2,14 @@ package podcasts
 
 import (
 	"bytes"
+	"context"
 	"errors"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+
+	sdk "github.com/beamfall/plugin-sdk"
 )
 
 func TestParseOPMLRepresentativeFixtures(t *testing.T) {
@@ -184,6 +187,46 @@ func TestOPMLParsersRejectExcessiveDepthAndNodeCount(t *testing.T) {
 		t.Run(name+" nodes", func(t *testing.T) {
 			if err := parse(many); !errors.Is(err, ErrOPMLTooManyOutlines) {
 				t.Fatalf("node error = %v, want ErrOPMLTooManyOutlines", err)
+			}
+		})
+	}
+}
+
+func TestOPMLParsersRejectMalformedTrailingData(t *testing.T) {
+	const document = `<opml><body><outline xmlUrl="https://feeds.example.test/one.xml"/></body></opml>`
+	cases := []struct {
+		name, tail string
+		valid      bool
+	}{
+		{"second document", document, false},
+		{"trailing text", "extra text", false},
+		{"truncated element", "<extra", false},
+		{"second XML declaration", `<?xml version="1.0"?>`, false},
+		{"trailing comment, instruction and whitespace", "\r\n<!-- exported --><?export complete?>\t ", true},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			input := document + tc.tail
+			_, subscriptionErr := ParseOPML(strings.NewReader(input))
+			_, stateErr := ParseOvercastState(strings.NewReader(input))
+			path := filepath.Join(t.TempDir(), "input.opml")
+			if err := os.WriteFile(path, []byte(input), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			streamed := 0
+			streamErr := (opmlSource{path: path, categories: []string{sdk.CategorySubscriptions}}).Stream(
+				t.Context(), "", func(_ context.Context, page []sdk.ForeignItem, _ string) error {
+					streamed += len(page)
+					return nil
+				},
+			)
+			for name, err := range map[string]error{"subscriptions": subscriptionErr, "overcast": stateErr, "stream": streamErr} {
+				if (err == nil) != tc.valid {
+					t.Errorf("%s returned %v, want valid = %t", name, err, tc.valid)
+				}
+			}
+			if tc.valid && streamed != 1 || !tc.valid && streamed != 0 {
+				t.Errorf("streamed %d items for valid = %t", streamed, tc.valid)
 			}
 		})
 	}

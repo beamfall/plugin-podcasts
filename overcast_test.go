@@ -154,6 +154,7 @@ func TestParseOvercastStateOutOfRangeProgressIsAbsent(t *testing.T) {
 	}{
 		{"negative", "-1"},
 		{"above one", "5"},
+		{"float overflow", "1e1000"},
 		{"nan", "NaN"},
 		{"positive infinity", "+Inf"},
 	}

@@ -123,6 +123,40 @@ func TestImporterStreamingCancellationAndCheckpoint(t *testing.T) {
 	sdktest.RunImporterConformance(t, vectors)
 }
 
+func TestAntennaPodDoesNotImportUnrequestedItemState(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "antennapod.db")
+	seedAntennaPodSourceFixture(t, path)
+	source := NewAntennaPodSource(path, []string{sdk.CategorySubscriptions})
+	if len(source.Categories()) != 0 {
+		t.Fatalf("unsupported categories returned: %v", source.Categories())
+	}
+	items, err := source.Items(t.Context()) //nolint:staticcheck // deliberate SDK 0.x compatibility assertion
+	if err != nil || len(items) != 0 {
+		t.Errorf("Items returned %d rows, %v; want none", len(items), err)
+	}
+	streamed, err := collectPodcastStream(source)
+	if err != nil || len(streamed) != 0 {
+		t.Errorf("Stream returned %d rows, %v; want none", len(streamed), err)
+	}
+}
+
+func TestOvercastStreamSkipsOutOfRangeProgress(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "overcast.opml")
+	input := `<opml><body><outline xmlUrl="https://feeds.example.test/show.xml">
+		<outline guid="episode" played="true" progress="1e1000"/>
+	</outline></body></opml>`
+	if err := os.WriteFile(path, []byte(input), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	items, err := collectPodcastStream(NewOvercastSource(path, []string{sdk.CategoryItemState}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(items) != 1 || !items[0].ItemState.Played || items[0].ItemState.HasProgress {
+		t.Fatalf("streamed item state = %+v, want played with no progress", items)
+	}
+}
+
 func collectPodcastStream(source sdk.Source) ([]sdk.ForeignItem, error) { //nolint:staticcheck // deliberate SDK 0.x compatibility assertion
 	streaming := source.(interface {
 		Stream(context.Context, string, func(context.Context, []sdk.ForeignItem, string) error) error

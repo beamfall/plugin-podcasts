@@ -1,6 +1,7 @@
 package podcasts
 
 import (
+	"bytes"
 	"encoding/xml"
 	"errors"
 	"io"
@@ -178,18 +179,48 @@ func ParseOPML(r io.Reader) (Document, error) {
 }
 
 func decodeOPMLDocument(r io.Reader) (opmlDocument, error) {
-	data, err := io.ReadAll(io.LimitReader(r, maxOPMLBytes+1))
+	limited := &io.LimitedReader{R: r, N: maxOPMLBytes + 1}
+	decoder := xml.NewDecoder(limited)
+	var raw opmlDocument
+	err := decoder.Decode(&raw)
+	if limited.N == 0 {
+		return opmlDocument{}, ErrOPMLTooLarge
+	}
 	if err != nil {
 		return opmlDocument{}, err
 	}
-	if len(data) > maxOPMLBytes {
-		return opmlDocument{}, ErrOPMLTooLarge
+	for {
+		token, err := decoder.Token()
+		if limited.N == 0 {
+			return opmlDocument{}, ErrOPMLTooLarge
+		}
+		if err == io.EOF {
+			return raw, nil
+		}
+		if err != nil {
+			return opmlDocument{}, err
+		}
+		if err := validateOPMLTrailingToken(token); err != nil {
+			return opmlDocument{}, err
+		}
 	}
-	var raw opmlDocument
-	if err := xml.Unmarshal(data, &raw); err != nil {
-		return opmlDocument{}, err
+}
+
+// XML permits whitespace, comments and processing instructions after its root.
+func validateOPMLTrailingToken(token xml.Token) error {
+	switch t := token.(type) {
+	case xml.CharData:
+		if len(bytes.Trim(t, " \t\r\n")) == 0 {
+			return nil
+		}
+	case xml.Comment:
+		return nil
+	case xml.ProcInst:
+		if !strings.EqualFold(t.Target, "xml") {
+			return nil
+		}
 	}
-	return raw, nil
+	return errors.New("podcasts: unexpected data after OPML root")
 }
 
 func convertOutline(in opmlOutline) (Outline, error) {

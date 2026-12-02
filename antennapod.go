@@ -84,7 +84,7 @@ func ReadAntennaPodState(ctx context.Context, db rowQuerier) ([]ItemState, error
 		// A position/duration pair whose ratio falls outside [0, 1] (a corrupt
 		// or truncated row) is treated as absent progress rather than exported
 		// unclamped — the same policy the Overcast path applies to an
-		// out-of-range progress attribute (parseFloatAttr, overcast.go).
+		// out-of-range progress attribute (parseProgressAttr, overcast.go).
 		if duration > 0 {
 			progress := float64(position) / float64(duration)
 			if progress >= 0 && progress <= 1 {
