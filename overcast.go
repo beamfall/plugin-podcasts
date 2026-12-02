@@ -1,7 +1,6 @@
 package podcasts
 
 import (
-	"encoding/xml"
 	"errors"
 	"fmt"
 	"io"
@@ -30,8 +29,8 @@ var (
 // ParseOvercastState reads Overcast's extended OPML state and returns
 // feed-scoped item state rows.
 func ParseOvercastState(r io.Reader) ([]ItemState, error) {
-	var raw opmlDocument
-	if err := xml.NewDecoder(io.LimitReader(r, maxOPMLBytes)).Decode(&raw); err != nil {
+	raw, err := decodeOPMLDocument(r)
+	if err != nil {
 		return nil, err
 	}
 	var states []ItemState
@@ -64,17 +63,11 @@ func collectState(in opmlOutline, feedURL string, states *[]ItemState) error {
 		} else if strings.TrimSpace(in.Played) != "" {
 			return ErrOvercastInvalidPlayed
 		}
-		if progress, ok := parseFloatAttr(in.Progress); ok {
-			state.Progress = progress
-			state.HasProgress = true
-		} else if raw := strings.TrimSpace(in.Progress); raw != "" {
-			// A value that fails to parse as a float is malformed input; a value
-			// that parses but is NaN or falls outside [0, 1] is treated as absent
-			// progress (HasProgress stays false) rather than an error.
-			if _, parseErr := strconv.ParseFloat(raw, 64); parseErr != nil {
-				return fmt.Errorf("%w: %w", ErrOvercastInvalidProgress, parseErr)
-			}
+		progress, present, err := parseProgressAttr(in.Progress)
+		if err != nil {
+			return err
 		}
+		state.Progress, state.HasProgress = progress, present
 		if starred, ok := parseBoolAttr(in.Starred); ok {
 			state.Starred = starred
 		} else if strings.TrimSpace(in.Starred) != "" {
@@ -101,23 +94,22 @@ func parseBoolAttr(raw string) (bool, bool) {
 	}
 }
 
-// parseFloatAttr parses a progress attribute as a float in [0, 1]. A NaN or a
-// value outside that range is treated as absent (HasProgress=false) rather
-// than clamped, since an out-of-range progress is more likely a malformed
-// upstream value than a valid boundary reading. NaN must be rejected
-// explicitly: it compares false against both range bounds, so without the
-// check a progress="NaN" attribute would flow through as present progress.
-func parseFloatAttr(raw string) (float64, bool) {
+// parseProgressAttr distinguishes malformed syntax from absent progress. A NaN
+// or a value outside [0, 1], including float overflow, counts as absent.
+func parseProgressAttr(raw string) (float64, bool, error) {
 	raw = strings.TrimSpace(raw)
 	if raw == "" {
-		return 0, false
+		return 0, false, nil
 	}
 	value, err := strconv.ParseFloat(raw, 64)
+	if errors.Is(err, strconv.ErrRange) {
+		return 0, false, nil
+	}
 	if err != nil {
-		return 0, false
+		return 0, false, fmt.Errorf("%w: %w", ErrOvercastInvalidProgress, err)
 	}
 	if math.IsNaN(value) || value < 0 || value > 1 {
-		return 0, false
+		return 0, false, nil
 	}
-	return value, true
+	return value, true, nil
 }

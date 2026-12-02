@@ -127,6 +127,9 @@ func (s antennaPodSource) Items(ctx context.Context) ([]sdk.ForeignItem, error) 
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
+	if !containsString(s.categories, sdk.CategoryItemState) {
+		return []sdk.ForeignItem{}, nil
+	}
 	db, closeDB, err := openReadOnlySQLite(s.path)
 	if err != nil {
 		return nil, err
@@ -152,6 +155,9 @@ func (s antennaPodSource) Stream(
 	pager, err := newPodcastPageEmitter(ctx, checkpoint, emit)
 	if err != nil {
 		return err
+	}
+	if !containsString(s.categories, sdk.CategoryItemState) {
+		return pager.finish()
 	}
 	db, closeDB, err := openReadOnlySQLite(s.path)
 	if err != nil {
@@ -217,7 +223,8 @@ func streamOPMLFile(
 	if info.Size() > maxOPMLBytes {
 		return ErrOPMLTooLarge
 	}
-	decoder := xml.NewDecoder(io.LimitReader(f, maxOPMLBytes+1))
+	limited := &io.LimitedReader{R: f, N: maxOPMLBytes + 1}
+	decoder := xml.NewDecoder(limited)
 	depth, bodyDepth, outlineCount := 0, 0, 0
 	rootSeen := false
 	feedStack := []string{}
@@ -226,6 +233,9 @@ func streamOPMLFile(
 			return err
 		}
 		token, err := decoder.Token()
+		if limited.N == 0 {
+			return ErrOPMLTooLarge
+		}
 		if err == io.EOF {
 			if !rootSeen {
 				return io.EOF
@@ -234,6 +244,12 @@ func streamOPMLFile(
 		}
 		if err != nil {
 			return err
+		}
+		if rootSeen && depth == 0 {
+			if err := validateOPMLTrailingToken(token); err != nil {
+				return err
+			}
+			continue
 		}
 		switch token := token.(type) {
 		case xml.StartElement:
@@ -348,14 +364,11 @@ func (a opmlStreamAttrs) foreignItem(
 	} else if strings.TrimSpace(a.played) != "" {
 		return sdk.ForeignItem{}, false, ErrOvercastInvalidPlayed
 	}
-	if progress, ok := parseFloatAttr(a.progress); ok {
-		state.Progress = progress
-		state.HasProgress = true
-	} else if raw := strings.TrimSpace(a.progress); raw != "" {
-		if _, err := strconv.ParseFloat(raw, 64); err != nil {
-			return sdk.ForeignItem{}, false, fmt.Errorf("%w: %w", ErrOvercastInvalidProgress, err)
-		}
+	progress, present, err := parseProgressAttr(a.progress)
+	if err != nil {
+		return sdk.ForeignItem{}, false, err
 	}
+	state.Progress, state.HasProgress = progress, present
 	if starred, ok := parseBoolAttr(a.starred); ok {
 		state.Starred = starred
 	} else if strings.TrimSpace(a.starred) != "" {
