@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"runtime"
 	"strconv"
 	"strings"
 	"testing"
@@ -137,6 +138,45 @@ func TestAntennaPodDoesNotImportUnrequestedItemState(t *testing.T) {
 	streamed, err := collectPodcastStream(source)
 	if err != nil || len(streamed) != 0 {
 		t.Errorf("Stream returned %d rows, %v; want none", len(streamed), err)
+	}
+}
+
+func TestOvercastStreamKeepsOneBackupAcrossCategories(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("replacing an open file requires POSIX rename semantics")
+	}
+	dir := t.TempDir()
+	path := filepath.Join(dir, "backup.opml")
+	replacement := filepath.Join(dir, "replacement.opml")
+	const originalFeed = "https://feeds.example.test/original.xml"
+	var original strings.Builder
+	original.WriteString(`<opml><body><outline xmlUrl="` + originalFeed + `"><outline guid="original-episode" progress="0.25"/></outline>`)
+	for i := 1; i < podcastImportPageItems; i++ {
+		original.WriteString(`<outline xmlUrl="https://feeds.example.test/show-` + strconv.Itoa(i) + `.xml"/>`)
+	}
+	original.WriteString(`</body></opml>`)
+	if err := os.WriteFile(path, []byte(original.String()), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	const other = `<opml><body><outline xmlUrl="https://feeds.example.test/other.xml"><outline guid="other-episode" progress="0.75"/></outline></body></opml>`
+	if err := os.WriteFile(replacement, []byte(other), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	source := NewOvercastSource(path, nil).(opmlSource)
+	var items []sdk.ForeignItem
+	err := source.Stream(t.Context(), "", func(_ context.Context, page []sdk.ForeignItem, checkpoint string) error {
+		items = append(items, page...)
+		if checkpoint == strconv.Itoa(podcastImportPageItems) {
+			return os.Rename(replacement, path)
+		}
+		return nil
+	})
+	if err != nil || len(items) != podcastImportPageItems+1 {
+		t.Fatalf("Stream returned %d items, %v; want %d items", len(items), err, podcastImportPageItems+1)
+	}
+	state := items[len(items)-1].ItemState
+	if !state.Present || state.FeedURL != originalFeed || state.GUID != "original-episode" || state.Progress != 0.25 {
+		t.Fatalf("Stream returned state %+v, want the original backup's episode", state)
 	}
 }
 

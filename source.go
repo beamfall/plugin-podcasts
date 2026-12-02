@@ -83,13 +83,30 @@ func (s opmlSource) Stream(
 	if err != nil {
 		return err
 	}
-	if containsString(s.categories, sdk.CategorySubscriptions) {
-		if err := streamOPMLFile(ctx, s.path, opmlSubscriptions, pager); err != nil {
+	subscriptions := containsString(s.categories, sdk.CategorySubscriptions)
+	itemState := s.includeState && containsString(s.categories, sdk.CategoryItemState)
+	if !subscriptions && !itemState {
+		return pager.finish()
+	}
+	// Keep both category passes on the same open file if the backup is replaced
+	// at its path while pages are being delivered.
+	f, err := os.Open(s.path)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = f.Close() }()
+	if subscriptions {
+		if err := streamOPMLFile(ctx, f, opmlSubscriptions, pager); err != nil {
 			return err
 		}
 	}
-	if s.includeState && containsString(s.categories, sdk.CategoryItemState) {
-		if err := streamOPMLFile(ctx, s.path, opmlItemStates, pager); err != nil {
+	if itemState {
+		if subscriptions {
+			if _, err := f.Seek(0, io.SeekStart); err != nil {
+				return fmt.Errorf("opml: rewind source: %w", err)
+			}
+		}
+		if err := streamOPMLFile(ctx, f, opmlItemStates, pager); err != nil {
 			return err
 		}
 	}
@@ -207,15 +224,10 @@ const (
 
 func streamOPMLFile(
 	ctx context.Context,
-	path string,
+	f *os.File,
 	mode opmlStreamMode,
 	pager *podcastPageEmitter,
 ) error {
-	f, err := os.Open(path)
-	if err != nil {
-		return err
-	}
-	defer func() { _ = f.Close() }()
 	info, err := f.Stat()
 	if err != nil {
 		return err
