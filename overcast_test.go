@@ -202,3 +202,25 @@ func TestParseOvercastStateRejectsEmbeddedCredentials(t *testing.T) {
 		t.Fatalf("ParseOvercastEpisodeState error echoed secret URL: %v", err)
 	}
 }
+
+// An xmlUrl attribute that is only whitespace names no feed. The streaming
+// importer already keeps the enclosing feed for such an outline; the in-memory
+// parser used to reset the feed to "" and fail the whole import with
+// ErrOvercastMissingFeedURL for the episodes beneath it.
+func TestParseOvercastStateBlankXMLURLKeepsEnclosingFeed(t *testing.T) {
+	input := []byte(`<opml version="2.0"><body>
+  <outline text="Podcast" xmlUrl="https://feeds.example.com/a.xml">
+    <outline text="Folder" xmlUrl="   ">
+      <outline text="Episode" guid="guid-a" played="1"></outline>
+    </outline>
+  </outline>
+</body></opml>`)
+
+	got, err := ParseOvercastState(bytes.NewReader(input))
+	if err != nil {
+		t.Fatalf("ParseOvercastState returned error: %v", err)
+	}
+	if len(got) != 1 || got[0].FeedURL != "https://feeds.example.com/a.xml" || got[0].GUID != "guid-a" || !got[0].Played {
+		t.Fatalf("states = %+v, want guid-a scoped to the enclosing feed", got)
+	}
+}
