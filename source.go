@@ -3,6 +3,7 @@ package podcasts
 import (
 	"bytes"
 	"context"
+	"database/sql"
 	"encoding/xml"
 	"fmt"
 	"io"
@@ -14,6 +15,42 @@ import (
 )
 
 const podcastImportPageItems = 256
+
+const (
+	antennaPodCheckpointV1Prefix     = "antennapod:v1:"
+	antennaPodLegacyCheckpointPrefix = "antennapod:v0:"
+	antennaPodStateByMediaIDQuery    = `
+		SELECT fm.id, f.download_url, fi.item_identifier, fi.read, fm.position, fm.duration
+		FROM FeedMedia fm
+		JOIN FeedItems fi ON fi.id = fm.feeditem
+		JOIN Feeds f ON f.id = fi.feed
+		ORDER BY fm.id
+	`
+	antennaPodStateAfterMediaIDQuery = `
+		SELECT fm.id, f.download_url, fi.item_identifier, fi.read, fm.position, fm.duration
+		FROM FeedMedia fm
+		JOIN FeedItems fi ON fi.id = fm.feeditem
+		JOIN Feeds f ON f.id = fi.feed
+		WHERE fm.id > ?
+		ORDER BY fm.id
+	`
+	antennaPodLegacyStateQuery = `
+		SELECT fm.id, f.download_url, fi.item_identifier, fi.read, fm.position, fm.duration
+		FROM FeedItems fi
+		JOIN Feeds f ON f.id = fi.feed
+		JOIN FeedMedia fm ON fm.feeditem = fi.id
+		ORDER BY f.download_url, fi.item_identifier
+	`
+	antennaPodCheckpointExistsQuery = `
+		SELECT EXISTS(
+			SELECT 1
+			FROM FeedMedia fm
+			JOIN FeedItems fi ON fi.id = fm.feeditem
+			JOIN Feeds f ON f.id = fi.feed
+			WHERE fm.id = ?
+		)
+	`
+)
 
 // NewOPMLSource builds a plain OPML subscription-list import source.
 func NewOPMLSource(path string) sdk.Source { //nolint:staticcheck // deliberate SDK 0.x compatibility path for pre-streaming consumers
@@ -169,43 +206,59 @@ func (s antennaPodSource) Stream(
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	pager, err := newPodcastPageEmitter(ctx, checkpoint, emit)
+	parsedCheckpoint, err := parseAntennaPodCheckpoint(checkpoint)
 	if err != nil {
 		return err
 	}
 	if !containsString(s.categories, sdk.CategoryItemState) {
-		return pager.finish()
+		if parsedCheckpoint.present && (!parsedCheckpoint.legacy || parsedCheckpoint.value != 0) {
+			return fmt.Errorf("invalid AntennaPod import checkpoint %q: beyond source", checkpoint)
+		}
+		return nil
 	}
 	db, closeDB, err := openReadOnlySQLite(s.path)
 	if err != nil {
 		return err
 	}
 	defer func() { _ = closeDB() }()
-	rows, err := db.QueryContext(ctx, `
-		SELECT f.download_url, fi.item_identifier, fi.read, fm.position, fm.duration
-		FROM FeedItems fi
-		JOIN Feeds f ON f.id = fi.feed
-		JOIN FeedMedia fm ON fm.feeditem = fi.id
-		ORDER BY f.download_url, fi.item_identifier
-	`)
+	if err := parsedCheckpoint.validate(ctx, db); err != nil {
+		return err
+	}
+	query := antennaPodStateByMediaIDQuery
+	args := []any(nil)
+	if parsedCheckpoint.legacy {
+		query = antennaPodLegacyStateQuery
+	} else if parsedCheckpoint.present {
+		query = antennaPodStateAfterMediaIDQuery
+		args = []any{parsedCheckpoint.value}
+	}
+	rows, err := db.QueryContext(ctx, query, args...)
 	if err != nil {
 		return fmt.Errorf("%w: %w", ErrAntennaPodQueryFailed, err)
 	}
 	defer func() { _ = rows.Close() }()
+	pager := antennaPodPageEmitter{
+		ctx:          ctx,
+		emit:         emit,
+		legacy:       parsedCheckpoint.legacy,
+		legacyResume: parsedCheckpoint.value,
+		page:         make([]sdk.ForeignItem, 0, podcastImportPageItems),
+	}
 	for rows.Next() {
 		if err := ctx.Err(); err != nil {
 			return err
 		}
+		var mediaID int64
 		var feedURL, guid string
 		var read, position, duration int64
-		if err := rows.Scan(&feedURL, &guid, &read, &position, &duration); err != nil {
+		if err := rows.Scan(&mediaID, &feedURL, &guid, &read, &position, &duration); err != nil {
 			return fmt.Errorf("%w: %w", ErrAntennaPodScanFailed, err)
 		}
 		state, err := antennaPodItemState(feedURL, guid, read, position, duration)
 		if err != nil {
 			return err
 		}
-		if err := pager.add(itemStateForeignItem(state)); err != nil {
+		if err := pager.add(itemStateForeignItem(state), mediaID); err != nil {
 			return err
 		}
 	}
@@ -213,6 +266,109 @@ func (s antennaPodSource) Stream(
 		return fmt.Errorf("%w: %w", ErrAntennaPodRowIteration, err)
 	}
 	return pager.finish()
+}
+
+type antennaPodCheckpoint struct {
+	present bool
+	legacy  bool
+	value   int64
+}
+
+func parseAntennaPodCheckpoint(checkpoint string) (antennaPodCheckpoint, error) {
+	if checkpoint == "" {
+		return antennaPodCheckpoint{}, nil
+	}
+	prefix := antennaPodCheckpointV1Prefix
+	legacy := false
+	valueText := checkpoint
+	if strings.HasPrefix(checkpoint, antennaPodCheckpointV1Prefix) {
+		valueText = strings.TrimPrefix(checkpoint, antennaPodCheckpointV1Prefix)
+	} else if strings.HasPrefix(checkpoint, antennaPodLegacyCheckpointPrefix) {
+		prefix = antennaPodLegacyCheckpointPrefix
+		legacy = true
+		valueText = strings.TrimPrefix(checkpoint, antennaPodLegacyCheckpointPrefix)
+	} else {
+		legacy = true
+		prefix = ""
+	}
+	value, err := strconv.ParseInt(valueText, 10, 64)
+	if err != nil || (legacy && value < 0) || (prefix == "" && strings.Contains(checkpoint, ":")) {
+		return antennaPodCheckpoint{}, fmt.Errorf("invalid AntennaPod import checkpoint %q", checkpoint)
+	}
+	return antennaPodCheckpoint{present: true, legacy: legacy, value: value}, nil
+}
+
+func (c antennaPodCheckpoint) validate(ctx context.Context, db *sql.DB) error {
+	if !c.present {
+		return nil
+	}
+	if c.legacy {
+		return nil
+	}
+	var exists bool
+	if err := db.QueryRowContext(ctx, antennaPodCheckpointExistsQuery, c.value).Scan(&exists); err != nil {
+		return fmt.Errorf("%w: %w", ErrAntennaPodQueryFailed, err)
+	}
+	if !exists {
+		return fmt.Errorf("invalid AntennaPod import checkpoint %q: row is absent", antennaPodCheckpointV1Prefix+strconv.FormatInt(c.value, 10))
+	}
+	return nil
+}
+
+type antennaPodPageEmitter struct {
+	ctx          context.Context
+	emit         func(context.Context, []sdk.ForeignItem, string) error
+	legacy       bool
+	legacyResume int64
+	legacySeen   int64
+	lastMediaID  int64
+	page         []sdk.ForeignItem
+}
+
+func (p *antennaPodPageEmitter) add(item sdk.ForeignItem, mediaID int64) error {
+	if err := p.ctx.Err(); err != nil {
+		return err
+	}
+	if p.legacy {
+		p.legacySeen++
+		if p.legacySeen <= p.legacyResume {
+			return nil
+		}
+	}
+	p.page = append(p.page, item)
+	p.lastMediaID = mediaID
+	if len(p.page) < podcastImportPageItems {
+		return nil
+	}
+	return p.flush()
+}
+
+func (p *antennaPodPageEmitter) finish() error {
+	if err := p.ctx.Err(); err != nil {
+		return err
+	}
+	if p.legacy && p.legacySeen < p.legacyResume {
+		return fmt.Errorf("invalid AntennaPod import checkpoint %d: beyond source", p.legacyResume)
+	}
+	return p.flush()
+}
+
+func (p *antennaPodPageEmitter) flush() error {
+	if len(p.page) == 0 {
+		return nil
+	}
+	checkpoint := antennaPodCheckpointV1Prefix + strconv.FormatInt(p.lastMediaID, 10)
+	if p.legacy {
+		checkpoint = antennaPodLegacyCheckpointPrefix + strconv.FormatInt(p.legacySeen, 10)
+	}
+	if err := p.emit(p.ctx, p.page, checkpoint); err != nil {
+		return err
+	}
+	if err := p.ctx.Err(); err != nil {
+		return err
+	}
+	p.page = make([]sdk.ForeignItem, 0, podcastImportPageItems)
+	return nil
 }
 
 type opmlStreamMode uint8

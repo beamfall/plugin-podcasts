@@ -48,7 +48,7 @@ func ReadAntennaPodState(ctx context.Context, db rowQuerier) ([]ItemState, error
 		FROM FeedItems fi
 		JOIN Feeds f ON f.id = fi.feed
 		JOIN FeedMedia fm ON fm.feeditem = fi.id
-		ORDER BY f.download_url, fi.item_identifier
+		ORDER BY fm.id
 	`)
 	if err != nil {
 		return nil, fmt.Errorf("%w: %w", ErrAntennaPodQueryFailed, err)

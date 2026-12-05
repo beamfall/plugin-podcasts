@@ -1,0 +1,6 @@
+- [x] Add versioned AntennaPod keyset and legacy checkpoint parsing
+- [x] Order fresh enumeration by the `FeedMedia` primary key
+- [x] Preserve exact numeric-checkpoint resume behavior
+- [x] Prove query plans avoid temporary sorting
+- [x] Test late resume, interruption, cancellation, and invalid checkpoints
+- [x] Run strict OpenSpec validation and the canonical plugin gate
