@@ -32,7 +32,7 @@ func Bundle() sdk.Bundle {
 		ID:           "podcasts",
 		Version:      "0.1.4",
 		SDKFloor:     "0.4.7",
-		SDKCeiling:   "0.4.7",
+		SDKCeiling:   "0.6.0",
 		DisplayName:  sdk.LocaleString{"en": "Podcasts", "fr": "Balados"},
 		MediaLabel:   sdk.LocaleString{"en": "Episode", "fr": "Épisode"},
 		MediaClasses: []string{"audio"},
