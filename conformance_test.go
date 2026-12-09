@@ -213,3 +213,10 @@ func TestBundleFeedDocumentMap(t *testing.T) {
 	}
 	t.Fatal("no feed scraper")
 }
+
+// A podcast Library draws the broadcast glyph, not the audio default note.
+func TestBundleDeclaresBroadcastIcon(t *testing.T) {
+	if got := podcasts.Bundle().LibraryDefaults.Icon; got != "broadcast" {
+		t.Fatalf("LibraryDefaults.Icon = %q, want broadcast", got)
+	}
+}

@@ -36,6 +36,9 @@ func Bundle() sdk.Bundle {
 		DisplayName:  sdk.LocaleString{"en": "Podcasts", "fr": "Balados"},
 		MediaLabel:   sdk.LocaleString{"en": "Episode", "fr": "Épisode"},
 		MediaClasses: []string{"audio"},
+		// A podcast Library shows a broadcast glyph, not the audio default
+		// (a music note).
+		LibraryDefaults: sdk.LibraryDefaults{Icon: "broadcast"},
 		// Episode (Media) fields the feed scraper routes through the
 		// "media." namespace (episodes carry pubDate, duration, and the
 		// episode GUID). A bare FieldMap key no-ops at identification;
