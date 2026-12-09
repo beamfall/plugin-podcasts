@@ -31,8 +31,9 @@ func Bundle() sdk.Bundle {
 	return sdk.Bundle{
 		ID:           "podcasts",
 		Version:      "0.1.4",
-		SDKFloor:     "0.4.7",
-		SDKCeiling:   "0.6.0",
+		SDKFloor:     "0.7.0",
+		SDKCeiling:   "0.7.0",
+		PlayerSpecs:  playerSpecs(),
 		DisplayName:  sdk.LocaleString{"en": "Podcasts", "fr": "Balados"},
 		MediaLabel:   sdk.LocaleString{"en": "Episode", "fr": "Épisode"},
 		MediaClasses: []string{"audio"},
