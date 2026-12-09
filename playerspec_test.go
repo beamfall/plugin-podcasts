@@ -39,4 +39,7 @@ func TestBundlePlayerSpecs(t *testing.T) {
 	if want := []string{"episode"}; !reflect.DeepEqual(accepted, want) {
 		t.Fatalf("accepted Player Specs = %v, want %v", accepted, want)
 	}
+	if got := b.PlayerSpecs[0].Inputs; got == nil || got.Horizontal != "skip-interval-scrubber" {
+		t.Fatalf("episode inputs = %+v, want horizontal skip-interval-scrubber", got)
+	}
 }
