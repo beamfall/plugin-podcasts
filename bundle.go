@@ -26,6 +26,10 @@ const OvercastImporterID = "overcast"
 // Migration Wizard importer slug.
 const AntennaPodImporterID = "antennapod"
 
+// podcastLibraryIcon is the default Library icon and LibraryType icon for
+// podcasts (a broadcast glyph rather than the audio default music note).
+const podcastLibraryIcon = "broadcast"
+
 // Bundle returns the Podcast plugin's declarative contribution.
 func Bundle() sdk.Bundle {
 	return sdk.Bundle{
@@ -39,7 +43,40 @@ func Bundle() sdk.Bundle {
 		MediaClasses: []string{"audio"},
 		// A podcast Library shows a broadcast glyph, not the audio default
 		// (a music note).
-		LibraryDefaults: sdk.LibraryDefaults{Icon: "broadcast"},
+		LibraryDefaults: sdk.LibraryDefaults{Icon: podcastLibraryIcon},
+		LibraryTypes: []sdk.LibraryTypeSpec{
+			{
+				ID:          "podcasts",
+				DisplayName: sdk.LocaleString{"en": "Podcasts", "fr": "Balados"},
+				Description: sdk.LocaleString{
+					"en": "Shows you follow by feed, with new episodes downloaded.",
+					"fr": "Des émissions suivies par flux, nouveaux épisodes téléchargés.",
+				},
+				Icon:  podcastLibraryIcon,
+				Group: sdk.LibraryGroupRemote,
+				Setup: sdk.LibrarySetupSpec{
+					Kind:        sdk.LibrarySetupFeed,
+					Folders:     sdk.LibraryFolderRange{Min: 0, Max: 1},
+					FolderLabel: sdk.LocaleString{"en": "Save episodes in", "fr": "Enregistrer les épisodes dans"},
+					FolderHelp: sdk.LocaleString{
+						"en": "Optional. Leave empty and the server keeps episodes in its own folder.",
+						"fr": "Facultatif. Laissez vide et le serveur garde les épisodes dans son propre dossier.",
+					},
+					Fields: []sdk.LibrarySetupField{
+						{
+							Name:  "feeds",
+							Type:  sdk.SetupFieldURLList,
+							Label: sdk.LocaleString{"en": "Feeds", "fr": "Flux"},
+							Description: sdk.LocaleString{
+								"en": "Paste a feed's address, or search by name. You can follow more later.",
+								"fr": "Collez l'adresse d'un flux ou cherchez par nom. Vous pourrez en suivre d'autres plus tard.",
+							},
+							MaxItems: 100,
+						},
+					},
+				},
+			},
+		},
 		// Episode (Media) fields the feed scraper routes through the
 		// "media." namespace (episodes carry pubDate, duration, and the
 		// episode GUID). A bare FieldMap key no-ops at identification;

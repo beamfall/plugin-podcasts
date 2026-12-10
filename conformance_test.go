@@ -220,3 +220,30 @@ func TestBundleDeclaresBroadcastIcon(t *testing.T) {
 		t.Fatalf("LibraryDefaults.Icon = %q, want broadcast", got)
 	}
 }
+
+func TestBundleLibraryTypes(t *testing.T) {
+	b := podcasts.Bundle()
+	if err := sdk.ValidateBundle(b); err != nil {
+		t.Fatalf("sdk.ValidateBundle: %v", err)
+	}
+	spec, ok := sdk.LibraryTypeByID(b, "podcasts")
+	if !ok {
+		t.Fatal("sdk.LibraryTypeByID(\"podcasts\") = false, want true")
+	}
+	if spec.Group != sdk.LibraryGroupRemote {
+		t.Errorf("LibraryType.Group = %q, want %q", spec.Group, sdk.LibraryGroupRemote)
+	}
+	if spec.Icon != b.LibraryDefaults.Icon {
+		t.Errorf("LibraryType.Icon = %q, want %q", spec.Icon, b.LibraryDefaults.Icon)
+	}
+	if spec.Setup.Kind != sdk.LibrarySetupFeed {
+		t.Errorf("LibraryType.Setup.Kind = %q, want %q", spec.Setup.Kind, sdk.LibrarySetupFeed)
+	}
+	wantFolders := sdk.LibraryFolderRange{Min: 0, Max: 1}
+	if spec.Setup.Folders != wantFolders {
+		t.Errorf("LibraryType.Setup.Folders = %+v, want %+v", spec.Setup.Folders, wantFolders)
+	}
+	if len(spec.Setup.Fields) != 1 || spec.Setup.Fields[0].Name != "feeds" || spec.Setup.Fields[0].Type != sdk.SetupFieldURLList || spec.Setup.Fields[0].MaxItems != 100 {
+		t.Errorf("LibraryType.Setup.Fields = %+v, want single feeds url-list with MaxItems 100", spec.Setup.Fields)
+	}
+}
