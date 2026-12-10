@@ -49,6 +49,7 @@ SDK_STEPS = {
 JOB_SPECS = {
     "fast-conformance": {
         "fields": {"if": None, "name": "fast conformance"},
+        "permissions": {"contents": "read"},
         "sdk": True,
         "steps": {
             "gofmt": {
@@ -72,7 +73,7 @@ JOB_SPECS = {
                 "run": "python3 .github/workflows/coverage_gate.py",
             },
             "golangci-lint": {
-                "uses": "golangci/golangci-lint-action@25e2cdc5eb1d7a04fdc45ff538f1a00e960ae128",
+                "uses": "golangci/golangci-lint-action@4afd733a84b1f43292c63897423277bb7f4313a9 # v8.0.0",
                 "with": {
                     "version": "v2.15.0",
                     "working-directory": "beamfall-plugin-podcasts",
@@ -82,6 +83,7 @@ JOB_SPECS = {
     },
     "race": {
         "fields": {"if": None},
+        "permissions": {"contents": "read"},
         "sdk": True,
         "steps": {
             "race": {
@@ -96,6 +98,7 @@ JOB_SPECS = {
             "name": "conformance",
             "needs": "[fast-conformance, race]",
         },
+        "permissions": {},
         "steps": {
             "Require fast and race jobs": {
                 "env": {
@@ -108,6 +111,7 @@ JOB_SPECS = {
     },
     "fuzz": {
         "fields": {"if": FUZZ_IF, "timeout-minutes": "10"},
+        "permissions": {"contents": "read"},
         "sdk": True,
         "steps": {
             "bounded OPML fuzz": {
@@ -239,9 +243,33 @@ def validate_step(errors: list[str], job_name: str, step: str, spec: dict) -> No
         errors.append(f"{job_name}/{step_name} run contract changed")
 
 
+def job_permissions(job: str) -> dict[str, str] | None:
+    """The job's own grant: {} for `permissions: {}`, None when it declares none. A scalar such as
+    `write-all` or `read-all` comes back as {"<scalar>": value}, so it never matches an allowlist."""
+    lines = uncommented(job)
+    declared = [index for index, line in enumerate(lines) if re.match(r"^    permissions:", line)]
+    if len(declared) != 1:
+        return None if not declared else {"<duplicate>": str(len(declared))}
+    index = declared[0]
+    value = lines[index][len("    permissions:") :].strip()
+    if value == "{}":
+        return {}
+    if value:
+        return {"<scalar>": value}
+    granted: dict[str, str] = {}
+    for scope in lines[index + 1 :]:
+        match = re.match(r"^      ([A-Za-z-]+):\s*(\S+)\s*$", scope)
+        if not match:
+            break
+        granted[match.group(1)] = match.group(2)
+    return granted
+
+
 def workflow_errors(workflow: str) -> list[str]:
     errors: list[str] = []
     active = "\n".join(uncommented(workflow))
+    if active.splitlines().count("permissions: {}") != 1 or re.search(r"^permissions:\s*\S", active.replace("permissions: {}", ""), re.M):
+        errors.append("workflow default permissions must be exactly `permissions: {}`")
     parsed = jobs(workflow)
     for trigger in ("  pull_request:", "  schedule:", "  workflow_dispatch:"):
         if trigger not in active:
@@ -256,6 +284,8 @@ def workflow_errors(workflow: str) -> list[str]:
             wanted = [] if expected is None else [expected]
             if values(job, 4, key) != wanted:
                 errors.append(f"{job_name} {key} contract changed")
+        if job_permissions(job) != spec.get("permissions", {}):
+            errors.append(f"{job_name} permissions contract changed")
         if values(job, 4, "continue-on-error"):
             errors.append(f"{job_name} may not continue on error")
 
@@ -384,6 +414,15 @@ class GateContractTest(unittest.TestCase):
         unpinned = self.tools_go_mod.replace("golang.org/x/vuln v1.10.0", "golang.org/x/vuln v1.6.0")
         self.assertTrue(tool_pin_errors(self.root_go_mod, self.root_go_sum, unpinned, self.tools_go_sum))
 
+    def test_job_permissions_reject_blanket_omitted_and_widened_grants(self) -> None:
+        for job, old in (("aggregator", "    permissions: {}\n"), ("race", "    permissions:\n      contents: read\n")):
+            for grant in ("write-all", "read-all", "{contents: write}"):
+                with self.subTest(job=job, grant=grant):
+                    self.reject(self.mutate(old, f"    permissions: {grant}\n"))
+            with self.subTest(job=job, grant="omitted"):
+                self.reject(self.mutate(old, ""))
+        self.reject(self.mutate("      contents: read\n", "      contents: write\n"))
+
     def test_aggregator_cannot_detach_or_accept_failed_results(self) -> None:
         self.reject(self.mutate("needs: [fast-conformance, race]", "needs: [fast-conformance]"))
         self.reject(self.mutate('test "$RACE_RESULT" = success', 'test -n "$RACE_RESULT"'))
@@ -391,7 +430,7 @@ class GateContractTest(unittest.TestCase):
     def test_jobs_cannot_skip_or_continue(self) -> None:
         mutations = {
             "fast-conformance": "  fast-conformance:\n    name:",
-            "race": "  race:\n    runs-on:",
+            "race": "  race:\n    permissions:",
             "conformance": "    if: always()",
             "fuzz": f"    if: {FUZZ_IF}",
         }
@@ -413,7 +452,7 @@ class GateContractTest(unittest.TestCase):
             ("gate contracts", "working-directory", "run", "script/gate.sh contracts"),
             ("govulncheck", "working-directory", "run", "go -C tools tool govulncheck -C .. ./..."),
             ("tests and per-package coverage", "working-directory", "run", "python3 .github/workflows/coverage_gate.py"),
-            ("golangci-lint", "uses", "uses", "golangci/golangci-lint-action@25e2cdc5eb1d7a04fdc45ff538f1a00e960ae128"),
+            ("golangci-lint", "uses", "uses", "golangci/golangci-lint-action@4afd733a84b1f43292c63897423277bb7f4313a9 # v8.0.0"),
             ("race", "working-directory", "run", "script/gate.sh race"),
             ("Require fast and race jobs", "env", None, None),
             ("bounded OPML fuzz", "working-directory", "run", "script/gate.sh fuzz"),
