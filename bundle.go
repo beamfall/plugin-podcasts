@@ -72,6 +72,7 @@ func Bundle() sdk.Bundle {
 								"fr": "Collez l'adresse d'un flux ou cherchez par nom. Vous pourrez en suivre d'autres plus tard.",
 							},
 							MaxItems: 100,
+							Search:   "itunes-directory",
 						},
 					},
 				},
