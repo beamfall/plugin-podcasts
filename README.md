@@ -34,6 +34,13 @@ Beamfall, it needs no account and has no telemetry.
 - Podcast Index requests are signed per call, so the secret itself is never
   sent. Every directory request goes through the server's SSRF-guarded fetcher;
   the plugin opens no connections of its own.
+- Local episode files get real metadata. Embedded tags supply the title,
+  show, author, episode and season numbers, publish date, and description;
+  whatever the tags leave out is read from the filename
+  (`Show Name - 042 - Episode Title.mp3`, `2024-03-01 Episode Title.mp3`,
+  `S02E05`, `Ep 42`) and then from the folder that holds the file. A tag
+  always wins over the filename, and a file with no recoverable title keeps
+  its default rather than showing a number or a date as its name.
 - The Beamfall Migration Wizard has three import paths:
   - OPML subscription lists, the format most podcast apps export.
   - Overcast extended OPML: subscriptions plus per-episode played,
@@ -63,6 +70,8 @@ explains how Core, the SDK, and plugins fit together.
 | File | What it does |
 | --- | --- |
 | `bundle.go` | The declarative bundle: Entity Kinds, home layout, scrapers, importers. |
+| `parse.go` | `NewParser`: the filename parser for local episode files. |
+| `hydrate.go` | `MapHydration`: embedded tags, then filename and folder, into a neutral `Hydration`. |
 | `directory.go` | `Discover`: merged Apple Podcasts and Podcast Index search. |
 | `podindex.go` | Podcast Index client with per-request signed authentication. |
 | `source.go` | Migration Wizard sources for OPML, Overcast, and AntennaPod. |
@@ -82,10 +91,10 @@ script/gate.sh race    # tests under the race detector
 script/gate.sh fuzz    # bounded OPML fuzzing
 ```
 
-`conformance_test.go` runs the SDK's conformance harness
-(`sdktest.RunBundleConformance`) against the real bundle, plus checks that pin
-the Entity Kind vocabulary and every scraper and importer field this plugin
-relies on. CI runs the same gate in `.github/workflows/conformance.yml`.
+`conformance_test.go` runs the SDK's conformance harnesses against the real
+bundle (`sdktest.RunBundleConformance`) and the filename parser
+(`sdktest.RunConformance`), plus checks that pin the Entity Kind vocabulary and
+every scraper and importer field this plugin relies on. CI runs the same gate in `.github/workflows/conformance.yml`.
 
 ## Contributing
 

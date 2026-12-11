@@ -15,8 +15,10 @@ Use normal repo-local CLI and shell tools.
 
 - `source.go`, `directory.go`, `podindex.go` — feed sources and show directory; `bundle.go` — plugin bundle.
 - `opml.go`, `antennapod.go`, `overcast.go`, `podimport.go`, `sqlite.go` — subscription importers.
+- `parse.go`, `hydrate.go` — local episode files: filename parser (`NewParser`) and tag mapping
+  (`MapHydration`). Tags win over the filename; the parser reads its values from the mapping.
 - `testdata/` — import fixtures, including adversarial inputs.
-- `conformance_test.go` — `sdktest.RunBundleConformance` plus bundle structural checks.
+- `conformance_test.go` — `sdktest.RunBundleConformance`, the parser vectors (`sdktest.RunConformance`) plus bundle structural checks.
 - `tools/` — pinned tool module; `script/gate.sh`, `.github/workflows/`, `testing/` — gate and CI.
 
 ## Build and test

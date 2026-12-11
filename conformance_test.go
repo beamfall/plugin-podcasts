@@ -16,6 +16,140 @@ func TestBundleConformance(t *testing.T) {
 	sdktest.RunBundleConformance(t, podcasts.Bundle())
 }
 
+// TestParseConformance pins the local-episode filename parser against the SDK
+// scan contract: the filename shapes it reads ("Show - 042 - Title", a leading
+// date, season and episode markers, dotted and underscored names, a folder
+// carrying the season), the names it must not misread, the tag-authoritative
+// path, and the names with no recoverable title, which fail so the host keeps
+// its own default.
+func TestParseConformance(t *testing.T) {
+	sdktest.RunConformance(t, podcasts.NewParser(), []sdktest.ParseVector{
+		{
+			Name:   "show, episode number, title",
+			Path:   "Show Name - 042 - Episode Title.mp3",
+			Want:   sdk.ParsedMedia{Title: "Episode Title", Class: "audio", Index: 42},
+			WantOK: true,
+		},
+		{
+			Name:   "leading date",
+			Path:   "2024-03-01 Episode Title.mp3",
+			Want:   sdk.ParsedMedia{Title: "Episode Title", Class: "audio", Year: 2024},
+			WantOK: true,
+		},
+		{
+			Name:   "season and episode marker",
+			Path:   "Show Name - S02E05 - Episode Title.m4a",
+			Want:   sdk.ParsedMedia{Title: "Episode Title", Class: "audio", Sequence: "2", Index: 5},
+			WantOK: true,
+		},
+		{
+			Name:   "dotted name",
+			Path:   "Show.Name.S02E05.Episode.Title.mp3",
+			Want:   sdk.ParsedMedia{Title: "Episode Title", Class: "audio", Sequence: "2", Index: 5},
+			WantOK: true,
+		},
+		{
+			Name:   "underscored name",
+			Path:   "Show_Name_-_042_-_Episode_Title.mp3",
+			Want:   sdk.ParsedMedia{Title: "Episode Title", Class: "audio", Index: 42},
+			WantOK: true,
+		},
+		{
+			Name:   "season folder, show folder, numbered file",
+			Path:   "Library/Show Name/Season 2/05 - Episode Title.mp3",
+			Want:   sdk.ParsedMedia{Title: "Episode Title", Class: "audio", Sequence: "2", Index: 5},
+			WantOK: true,
+		},
+		{
+			Name:   "show folder repeated in the filename",
+			Path:   "Library/Show Name/Show Name - 2024-03-01 - Episode Title.mp3",
+			Want:   sdk.ParsedMedia{Title: "Episode Title", Class: "audio", Year: 2024},
+			WantOK: true,
+		},
+		{
+			Name:   "labelled episode number",
+			Path:   "Episode 12: The Return.mp3",
+			Want:   sdk.ParsedMedia{Title: "The Return", Class: "audio", Index: 12},
+			WantOK: true,
+		},
+		{
+			Name:   "episode number, title, trailing date",
+			Path:   "042 - Episode Title - 2024-03-01.mp3",
+			Want:   sdk.ParsedMedia{Title: "Episode Title", Class: "audio", Year: 2024, Index: 42},
+			WantOK: true,
+		},
+		{
+			Name:   "non-Latin show and title",
+			Path:   "ショー - 012 - タイトル.mp3",
+			Want:   sdk.ParsedMedia{Title: "タイトル", Class: "audio", Index: 12},
+			WantOK: true,
+		},
+		{
+			Name:   "a leading number that is part of the title",
+			Path:   "5 Ways to Win.mp3",
+			Want:   sdk.ParsedMedia{Title: "5 Ways to Win", Class: "audio"},
+			WantOK: true,
+		},
+		{
+			Name:   "a closing number that is part of the title",
+			Path:   "Apollo - 11.mp3",
+			Want:   sdk.ParsedMedia{Title: "Apollo - 11", Class: "audio"},
+			WantOK: true,
+		},
+		{
+			Name:   "empty title segment leaves no dangling separator",
+			Path:   "Show Name - 042 - .mp3",
+			Want:   sdk.ParsedMedia{Title: "Show Name", Class: "audio", Index: 42},
+			WantOK: true,
+		},
+		{
+			Name: "embedded tags win over the filename",
+			Path: "Wrong Show - S09E99 - Wrong Title - 1999-12-31.mp3",
+			Probe: sdk.ParseProbe{HasAudio: true, Tags: map[string]string{
+				"TITLE": "Tagged Title", "TRACK": "7/40", "SEASON_NUMBER": "3", "DATE": "2024-03-01",
+			}},
+			Want:   sdk.ParsedMedia{Title: "Tagged Title", Class: "audio", Year: 2024, Sequence: "3", Index: 7},
+			WantOK: true,
+		},
+		{
+			Name:   "tagged title on a meaningless filename",
+			Path:   "download-8841.mp3",
+			Probe:  sdk.ParseProbe{HasAudio: true, Tags: map[string]string{"title": "Tagged Title", "album": "Show Name"}},
+			Want:   sdk.ParsedMedia{Title: "Tagged Title", Class: "audio"},
+			WantOK: true,
+		},
+		{
+			Name:   "the filename fills what the tags leave out",
+			Path:   "Show Name - 042 - Episode Title.mp3",
+			Probe:  sdk.ParseProbe{HasAudio: true, Tags: map[string]string{"title": "Tagged Title"}},
+			Want:   sdk.ParsedMedia{Title: "Tagged Title", Class: "audio", Index: 42},
+			WantOK: true,
+		},
+		{
+			Name:   "malformed date tag falls back to the filename date",
+			Path:   "2024-03-01 Episode Title.mp3",
+			Probe:  sdk.ParseProbe{HasAudio: true, Tags: map[string]string{"date": "sometime last spring"}},
+			Want:   sdk.ParsedMedia{Title: "Episode Title", Class: "audio", Year: 2024},
+			WantOK: true,
+		},
+		{
+			Name:   "nothing but an episode number has no title",
+			Path:   "042.mp3",
+			WantOK: false,
+		},
+		{
+			Name:   "nothing but a date has no title",
+			Path:   "2024-03-01.mp3",
+			WantOK: false,
+		},
+		{
+			Name:   "nothing but separators has no title",
+			Path:   "- - -.mp3",
+			WantOK: false,
+		},
+	})
+}
+
 // TestBundleKindVocab pins the shipping bundle's EntityKind vocabulary (name +
 // archetype, in order) to the SDK's published podcast vocabulary via its
 // cross-repo conformance helper. Unlike the plugin-sdk's own vocab test, which

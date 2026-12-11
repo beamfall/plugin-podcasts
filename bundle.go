@@ -30,10 +30,14 @@ const AntennaPodImporterID = "antennapod"
 // podcasts (a broadcast glyph rather than the audio default music note).
 const podcastLibraryIcon = "broadcast"
 
+// PluginID is the podcasts plugin's bundle ID: the key a host registers this
+// plugin's parser and hydration mapping under.
+const PluginID = "podcasts"
+
 // Bundle returns the Podcast plugin's declarative contribution.
 func Bundle() sdk.Bundle {
 	return sdk.Bundle{
-		ID:           "podcasts",
+		ID:           PluginID,
 		Version:      "0.1.4",
 		SDKFloor:     "0.7.1",
 		SDKCeiling:   "0.7.1",
@@ -97,6 +101,21 @@ func Bundle() sdk.Bundle {
 				Label: sdk.LocaleString{"en": "Season", "fr": "Saison"}},
 			{Name: "episode-number", Type: "number",
 				Label: sdk.LocaleString{"en": "Episode number", "fr": "Numéro d'épisode"}},
+			// Local episode files (no feed): what the embedded tags, and
+			// failing those the filename and folder, say about the episode.
+			// MapHydration produces the values; the host lands them here
+			// beside the feed-written season and episode-number above.
+			{Name: "show", Type: "text", Searchable: true,
+				Label: sdk.LocaleString{"en": "Show", "fr": "Émission"}},
+			{Name: "description", Type: "text", Searchable: true,
+				Label: sdk.LocaleString{"en": "Description", "fr": "Description"}},
+			// Local-episode hydration completion marker: set once per file so
+			// the stale-set scan skips it. It must be declared here, or the
+			// host's Media-field boundary rejects the write as an unknown
+			// field. The name is HydratedField (same package), so the marker
+			// writer and this declaration cannot drift.
+			{Name: HydratedField, Type: "flag",
+				Label: sdk.LocaleString{"en": "Hydrated", "fr": "Hydraté"}},
 		},
 		// Podcast episodes resume mid-play — the one place the audio
 		// no-resume default is wrong (resume eligibility is declarative,

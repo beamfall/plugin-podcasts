@@ -117,3 +117,50 @@ func TestBundleShowHolderRelationAndShelf(t *testing.T) {
 	}
 	t.Fatal("home layout lacks the shows entity-items shelf")
 }
+
+// TestBundleDeclaresLocalEpisodeFields pins the landing fields a host needs to
+// write a local episode's hydrated metadata: the declared Media fields, with
+// the types MapHydration's members carry, the completion marker under the
+// exported HydratedField name. A host rejects a write to an undeclared field.
+// Show membership uses the show kind's episode holder relation, pinned by
+// TestBundleShowHolderRelationAndShelf.
+func TestBundleDeclaresLocalEpisodeFields(t *testing.T) {
+	b := Bundle()
+	if string(b.ID) != PluginID || PluginID != "podcasts" {
+		t.Fatalf("Bundle().ID = %q, PluginID = %q, want %q", b.ID, PluginID, "podcasts")
+	}
+	if HydratedField != "podcasts-hydrated" {
+		t.Fatalf("HydratedField = %q, want %q", HydratedField, "podcasts-hydrated")
+	}
+
+	declared := map[string]sdk.FieldSpec{}
+	for _, field := range b.MediaFields {
+		if _, duplicate := declared[field.Name]; duplicate {
+			t.Errorf("Media field %q is declared twice", field.Name)
+		}
+		declared[field.Name] = field
+	}
+	for name, wantType := range map[string]string{
+		sourceShow:        "text",
+		sourceEpisode:     "number",
+		sourceSeason:      "number",
+		sourceDate:        "date",
+		sourceDescription: "text",
+		HydratedField:     "flag",
+	} {
+		field, ok := declared[name]
+		if !ok {
+			t.Errorf("Media field %q is not declared", name)
+			continue
+		}
+		if field.Type != wantType {
+			t.Errorf("Media field %q type = %q, want %q", name, field.Type, wantType)
+		}
+		if field.Label["en"] == "" || field.Label["fr"] == "" {
+			t.Errorf("Media field %q is missing an en or fr label", name)
+		}
+	}
+	if !declared[sourceShow].Searchable || !declared[sourceDescription].Searchable {
+		t.Error("show and description must be searchable")
+	}
+}
