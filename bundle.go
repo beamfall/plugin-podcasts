@@ -54,7 +54,7 @@ func Bundle() sdk.Bundle {
 		LibraryDefaults: sdk.LibraryDefaults{Icon: podcastLibraryIcon},
 		LibraryTypes: []sdk.LibraryTypeSpec{
 			{
-				ID:          "podcasts",
+				ID:          podcastsLibraryTypeID,
 				DisplayName: sdk.LocaleString{"en": "Podcasts", "fr": "Balados"},
 				Description: sdk.LocaleString{
 					"en": "Shows you follow by feed, with new episodes downloaded.",
@@ -83,24 +83,24 @@ func Bundle() sdk.Bundle {
 							Search:   "itunes-directory",
 						},
 						{
-							Name:       "podcast-index-key",
+							Name:       podcastIndexKeyField,
 							Type:       sdk.SetupFieldSecret,
 							Label:      sdk.LocaleString{"en": "Podcast Index API key", "fr": "Clé d'API Podcast Index"},
 							Advanced:   true,
 							Secret:     true,
-							Credential: podcastIndexCredential("podcast-index-key"),
+							Credential: podcastIndexCredential(podcastIndexKeyField),
 							Description: sdk.LocaleString{
 								"en": "Optional. Your own key from podcastindex.org adds its directory to search. Set it with the secret.",
 								"fr": "Facultatif. Votre propre clé de podcastindex.org ajoute son répertoire à la recherche. À saisir avec le secret.",
 							},
 						},
 						{
-							Name:       "podcast-index-secret",
+							Name:       podcastIndexSecretField,
 							Type:       sdk.SetupFieldSecret,
 							Label:      sdk.LocaleString{"en": "Podcast Index API secret", "fr": "Secret d'API Podcast Index"},
 							Advanced:   true,
 							Secret:     true,
-							Credential: podcastIndexCredential("podcast-index-secret"),
+							Credential: podcastIndexCredential(podcastIndexSecretField),
 							Description: sdk.LocaleString{
 								"en": "Optional. The secret that goes with your key. Stored write-only; search skips Podcast Index unless both are set.",
 								"fr": "Facultatif. Le secret associé à votre clé. Stocké en écriture seule ; la recherche ignore Podcast Index sans les deux.",

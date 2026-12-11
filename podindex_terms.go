@@ -49,6 +49,8 @@ type Response struct {
 
 const (
 	statusOK              = 200
+	statusUnauthorized    = 401
+	statusForbidden       = 403
 	statusTooManyRequests = 429
 	statusServerError     = 500
 )
@@ -154,6 +156,9 @@ func (p *piPolicy) fetch(ctx context.Context, doer Doer, rawURL string, headers 
 		}
 		if resp.StatusCode >= 200 && resp.StatusCode <= 299 {
 			return resp, nil
+		}
+		if resp.StatusCode == statusUnauthorized || resp.StatusCode == statusForbidden {
+			return Response{}, fmt.Errorf("%w: HTTP %d", ErrCredentialsRejected, resp.StatusCode)
 		}
 		if resp.StatusCode != statusTooManyRequests && resp.StatusCode < statusServerError {
 			return Response{}, fmt.Errorf("podindex: search returned HTTP %d", resp.StatusCode)

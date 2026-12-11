@@ -32,6 +32,17 @@ import (
 // searchByTermPath is the Podcast Index API v1 byterm search endpoint.
 const searchByTermPath = "https://api.podcastindex.org/api/1.0/search/byterm?q="
 
+// verifyTerm is the fixed query of the credential check: one signed byterm
+// call for one result proves the key and secret without a real search.
+const verifyTerm = "beamfall"
+
+// ErrCredentialsRejected is returned when Podcast Index refuses the signed
+// request (HTTP 401 or 403, or status:false on the credential check): the key
+// or secret is wrong, not merely unavailable. A plain Doer cannot show the
+// status, so a host whose fetcher knows the upstream refused its credentials
+// wraps this error to get the same result.
+var ErrCredentialsRejected = errors.New("podindex: API rejected the key and secret")
+
 // ErrMissingCredentials is returned when Search is called without both an API
 // key and secret configured. Callers treat this as "directory unavailable, use
 // the keyless iTunes path" rather than an error to surface — Podcast Index is
@@ -133,6 +144,32 @@ func (c *Client) Search(ctx context.Context, query string) ([]Feed, error) {
 	}
 	c.policy.store(reqURL, feeds, resp.Header)
 	return feeds, nil
+}
+
+// Verify makes one signed byterm call for a single result and reports whether
+// Podcast Index accepts the key and secret. It returns ErrMissingCredentials
+// (and sends nothing) without both, ErrCredentialsRejected when the API refuses
+// the signed request, and the fetch error (ErrRateLimited, a network or 5xx
+// failure) when the API could not answer. The call draws on the request budget
+// and is never cached.
+func (c *Client) Verify(ctx context.Context) error {
+	if !c.HasCredentials() {
+		return ErrMissingCredentials
+	}
+	reqURL := c.base + url.QueryEscape(verifyTerm) + "&max=1"
+	resp, err := c.policy.fetch(ctx, c.doer, reqURL, func(now time.Time) map[string]string {
+		return signedHeaders(c.key, c.secret, now.UTC())
+	})
+	if err != nil {
+		return err
+	}
+	if _, err := parseFeeds(resp.Body); err != nil {
+		if errors.Is(err, ErrAPIStatusFalse) {
+			return fmt.Errorf("%w: status false", ErrCredentialsRejected)
+		}
+		return err
+	}
+	return nil
 }
 
 // ErrAPIStatusFalse is returned when the Podcast Index API responds with
