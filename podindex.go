@@ -60,13 +60,24 @@ type Client struct {
 	key    string
 	secret string
 	doer   Doer
+	base   string
+	policy *piPolicy
 }
 
 // NewClient builds a Podcast Index search client. key/secret are the operator's
-// API credentials (secret is secure config, never code); doer performs the
-// SSRF-gated fetch.
+// own API credentials from secure config: Podcast Index terms 4.2.1 bar keys
+// embedded in open source, so the package has no default, fallback or
+// environment key, and blank credentials leave the client disabled. doer
+// performs the SSRF-gated fetch. Every Client shares the process-wide request
+// budget and response cache (podindex_terms.go).
 func NewClient(key, secret string, doer Doer) *Client {
-	return &Client{key: key, secret: secret, doer: doer}
+	return &Client{
+		key:    strings.TrimSpace(key),
+		secret: strings.TrimSpace(secret),
+		doer:   doer,
+		base:   searchByTermPath,
+		policy: processPolicy,
+	}
 }
 
 // HasCredentials reports whether both the API key and secret are present, so a
@@ -92,26 +103,36 @@ func signedHeaders(key, secret string, now time.Time) map[string]string {
 	}
 }
 
-// userAgent identifies Beamfall to the directory; the Podcast Index API
-// recommends every client send a descriptive User-Agent.
-const userAgent = "Beamfall/1.0"
+// userAgent identifies the product and version to the directories, as the
+// Podcast Index API asks ("identify the system/product you are using"). It
+// carries the project URL and nothing about the operator or user.
+const userAgent = "Beamfall-Podcasts/" + bundleVersion + " (+https://github.com/beamfall/plugin-podcasts)"
 
 // Search queries the directory by term and returns the matching feeds. Returns
 // ErrMissingCredentials (and no request is made) when either credential is
-// absent.
+// absent, and ErrRateLimited when the process budget is spent or the upstream
+// asked the process to back off. A result is reused only while its cache
+// header allows.
 func (c *Client) Search(ctx context.Context, query string) ([]Feed, error) {
 	if !c.HasCredentials() {
 		return nil, ErrMissingCredentials
 	}
-	headers := signedHeaders(c.key, c.secret, time.Now().UTC())
-	reqURL := searchByTermPath + url.QueryEscape(query)
-	data, err := c.doer.FetchDocument(ctx, reqURL, headers)
-	if err != nil {
-		// Never wrap with the URL — the query is harmless, but keep the error
-		// shape uniform with the rest of the directory path.
-		return nil, fmt.Errorf("podindex: search request failed: %w", err)
+	reqURL := c.base + url.QueryEscape(query)
+	if feeds, ok := c.policy.cached(reqURL); ok {
+		return feeds, nil
 	}
-	return parseFeeds(data)
+	resp, err := c.policy.fetch(ctx, c.doer, reqURL, func(now time.Time) map[string]string {
+		return signedHeaders(c.key, c.secret, now.UTC())
+	})
+	if err != nil {
+		return nil, err
+	}
+	feeds, err := parseFeeds(resp.Body)
+	if err != nil {
+		return nil, err
+	}
+	c.policy.store(reqURL, feeds, resp.Header)
+	return feeds, nil
 }
 
 // ErrAPIStatusFalse is returned when the Podcast Index API responds with

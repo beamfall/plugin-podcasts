@@ -30,6 +30,10 @@ const AntennaPodImporterID = "antennapod"
 // podcasts (a broadcast glyph rather than the audio default music note).
 const podcastLibraryIcon = "broadcast"
 
+// bundleVersion is the bundle's declared version; the directory User-Agent
+// carries it too.
+const bundleVersion = "0.1.4"
+
 // PluginID is the podcasts plugin's bundle ID: the key a host registers this
 // plugin's parser and hydration mapping under.
 const PluginID = "podcasts"
@@ -38,7 +42,7 @@ const PluginID = "podcasts"
 func Bundle() sdk.Bundle {
 	return sdk.Bundle{
 		ID:           PluginID,
-		Version:      "0.1.4",
+		Version:      bundleVersion,
 		SDKFloor:     "0.7.1",
 		SDKCeiling:   "0.7.1",
 		PlayerSpecs:  playerSpecs(),
