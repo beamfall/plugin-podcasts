@@ -83,20 +83,24 @@ func Bundle() sdk.Bundle {
 							Search:   "itunes-directory",
 						},
 						{
-							Name:     "podcast-index-key",
-							Type:     sdk.SetupFieldSecret,
-							Label:    sdk.LocaleString{"en": "Podcast Index API key", "fr": "Clé d'API Podcast Index"},
-							Advanced: true,
+							Name:       "podcast-index-key",
+							Type:       sdk.SetupFieldSecret,
+							Label:      sdk.LocaleString{"en": "Podcast Index API key", "fr": "Clé d'API Podcast Index"},
+							Advanced:   true,
+							Secret:     true,
+							Credential: podcastIndexCredential("podcast-index-key"),
 							Description: sdk.LocaleString{
 								"en": "Optional. Your own key from podcastindex.org adds its directory to search. Set it with the secret.",
 								"fr": "Facultatif. Votre propre clé de podcastindex.org ajoute son répertoire à la recherche. À saisir avec le secret.",
 							},
 						},
 						{
-							Name:     "podcast-index-secret",
-							Type:     sdk.SetupFieldSecret,
-							Label:    sdk.LocaleString{"en": "Podcast Index API secret", "fr": "Secret d'API Podcast Index"},
-							Advanced: true,
+							Name:       "podcast-index-secret",
+							Type:       sdk.SetupFieldSecret,
+							Label:      sdk.LocaleString{"en": "Podcast Index API secret", "fr": "Secret d'API Podcast Index"},
+							Advanced:   true,
+							Secret:     true,
+							Credential: podcastIndexCredential("podcast-index-secret"),
 							Description: sdk.LocaleString{
 								"en": "Optional. The secret that goes with your key. Stored write-only; search skips Podcast Index unless both are set.",
 								"fr": "Facultatif. Le secret associé à votre clé. Stocké en écriture seule ; la recherche ignore Podcast Index sans les deux.",
@@ -367,4 +371,18 @@ func Bundle() sdk.Bundle {
 
 func boolPtr(value bool) *bool {
 	return &value
+}
+
+// podcastIndexCredential declares one Podcast Index API credential as an
+// optional, server-scoped setup credential: each operator signs up for their
+// own key (Podcast Index terms 4.2.1; CORE-4266), and skipping it leaves
+// search on iTunes alone.
+func podcastIndexCredential(ref string) *sdk.SetupCredential {
+	return &sdk.SetupCredential{
+		Ref:         ref,
+		Scope:       sdk.CredentialScopeServer,
+		SignupURL:   "https://api.podcastindex.org/signup",
+		SignupLabel: sdk.LocaleString{"en": "Get a Podcast Index API key", "fr": "Obtenir une clé d'API Podcast Index"},
+		Degraded:    sdk.LocaleString{"en": "Search uses iTunes only", "fr": "La recherche n'utilise qu'iTunes"},
+	}
 }

@@ -182,6 +182,10 @@ func TestBundlePodcastIndexCredentialsAreSecretSetupFields(t *testing.T) {
 				continue
 			}
 			found = true
+			if c := f.Credential; c == nil || c.Ref != name || !f.Secret || c.EffectiveScope() != sdk.CredentialScopeServer ||
+				c.SignupURL != "https://api.podcastindex.org/signup" || c.Degraded["en"] != "Search uses iTunes only" {
+				t.Errorf("%s: want server-scoped credential with signup and degraded text, got %+v", name, c)
+			}
 			if f.Type != sdk.SetupFieldSecret || !f.IsSecret() || f.Required || !f.Advanced || f.Default != "" {
 				t.Errorf("%s: want optional advanced secret without default, got %+v", name, f)
 			}
