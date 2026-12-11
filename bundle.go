@@ -82,6 +82,26 @@ func Bundle() sdk.Bundle {
 							MaxItems: 100,
 							Search:   "itunes-directory",
 						},
+						{
+							Name:     "podcast-index-key",
+							Type:     sdk.SetupFieldSecret,
+							Label:    sdk.LocaleString{"en": "Podcast Index API key", "fr": "Clé d'API Podcast Index"},
+							Advanced: true,
+							Description: sdk.LocaleString{
+								"en": "Optional. Your own key from podcastindex.org adds its directory to search. Set it with the secret.",
+								"fr": "Facultatif. Votre propre clé de podcastindex.org ajoute son répertoire à la recherche. À saisir avec le secret.",
+							},
+						},
+						{
+							Name:     "podcast-index-secret",
+							Type:     sdk.SetupFieldSecret,
+							Label:    sdk.LocaleString{"en": "Podcast Index API secret", "fr": "Secret d'API Podcast Index"},
+							Advanced: true,
+							Description: sdk.LocaleString{
+								"en": "Optional. The secret that goes with your key. Stored write-only; search skips Podcast Index unless both are set.",
+								"fr": "Facultatif. Le secret associé à votre clé. Stocké en écriture seule ; la recherche ignore Podcast Index sans les deux.",
+							},
+						},
 					},
 				},
 			},

@@ -164,3 +164,39 @@ func TestBundleDeclaresLocalEpisodeFields(t *testing.T) {
 		t.Error("show and description must be searchable")
 	}
 }
+
+// The Podcast Index credentials are per-operator secret setup fields (CORE-4266
+// forbids an embedded key): optional, advanced, secret, never carrying a default.
+func TestBundlePodcastIndexCredentialsAreSecretSetupFields(t *testing.T) {
+	if err := sdk.ValidateBundle(Bundle()); err != nil {
+		t.Fatalf("ValidateBundle: %v", err)
+	}
+	spec, ok := sdk.LibraryTypeByID(Bundle(), "podcasts")
+	if !ok {
+		t.Fatal("podcasts library type missing")
+	}
+	for _, name := range []string{"podcast-index-key", "podcast-index-secret"} {
+		var found bool
+		for _, f := range spec.Setup.Fields {
+			if f.Name != name {
+				continue
+			}
+			found = true
+			if f.Type != sdk.SetupFieldSecret || !f.IsSecret() || f.Required || !f.Advanced || f.Default != "" {
+				t.Errorf("%s: want optional advanced secret without default, got %+v", name, f)
+			}
+		}
+		if !found {
+			t.Errorf("setup field %s missing", name)
+		}
+	}
+	in := sdk.LibrarySetupInput{Values: []sdk.LibrarySetupValue{
+		{Name: "podcast-index-key", Value: "k"}, {Name: "podcast-index-secret", Value: "s"},
+	}}
+	if err := sdk.ValidateLibrarySetupInput(spec.Setup, in); err != nil {
+		t.Fatalf("valid input refused: %v", err)
+	}
+	if got := in.NonSecret(spec.Setup); len(got.Values) != 0 {
+		t.Errorf("NonSecret kept %d secret values", len(got.Values))
+	}
+}

@@ -377,7 +377,7 @@ func TestBundleLibraryTypes(t *testing.T) {
 	if spec.Setup.Folders != wantFolders {
 		t.Errorf("LibraryType.Setup.Folders = %+v, want %+v", spec.Setup.Folders, wantFolders)
 	}
-	if len(spec.Setup.Fields) != 1 || spec.Setup.Fields[0].Name != "feeds" || spec.Setup.Fields[0].Type != sdk.SetupFieldURLList || spec.Setup.Fields[0].MaxItems != 100 || spec.Setup.Fields[0].Search != "itunes-directory" {
-		t.Errorf("LibraryType.Setup.Fields = %+v, want single feeds url-list with MaxItems 100 and Search itunes-directory", spec.Setup.Fields)
+	if len(spec.Setup.Fields) != 3 || spec.Setup.Fields[0].Name != "feeds" || spec.Setup.Fields[0].Type != sdk.SetupFieldURLList || spec.Setup.Fields[0].MaxItems != 100 || spec.Setup.Fields[0].Search != "itunes-directory" {
+		t.Errorf("LibraryType.Setup.Fields = %+v, want feeds url-list (MaxItems 100, Search itunes-directory) then the two Podcast Index secret fields", spec.Setup.Fields)
 	}
 }
