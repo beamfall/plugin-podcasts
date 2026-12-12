@@ -14,7 +14,7 @@ publication order, hosts and guests are linked to the shows they appear on, and
 topics group related shows. The plugin can import your subscriptions and
 listening history from other podcast apps.
 
-It is free and open source under [AGPL-3.0](LICENSE). Like the rest of
+It is free and open source under [AGPL-3.0-only](LICENSE). Like the rest of
 Beamfall, it needs no account and has no telemetry.
 
 ## Features
