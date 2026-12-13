@@ -218,7 +218,7 @@ func Bundle() sdk.Bundle {
 				Kind:        "shelf",
 				Title:       sdk.LocaleString{"en": "Latest Episodes", "fr": "Derniers épisodes"},
 				ArtworkSlot: "poster",
-				Source:      sdk.SourceSpec{Kind: "recently-added"},
+				Source:      sdk.SourceSpec{Kind: "subscription-new"},
 			},
 			{
 				// Backed by the Engagement.ResumeMedia override above:

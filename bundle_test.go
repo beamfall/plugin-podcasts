@@ -56,6 +56,23 @@ func TestBundleLayoutsHaveNoDirectorySources(t *testing.T) {
 	}
 }
 
+func TestBundleLatestEpisodesSection(t *testing.T) {
+	b := Bundle()
+	if err := sdk.ValidateBundle(b); err != nil {
+		t.Fatalf("ValidateBundle: %v", err)
+	}
+
+	for _, section := range b.Layouts[0].Sections {
+		if section.ID == "latest-episodes" {
+			if section.Source.Kind != "subscription-new" {
+				t.Fatalf("latest-episodes source = %#v, want subscription-new", section.Source)
+			}
+			return
+		}
+	}
+	t.Fatal("missing latest-episodes section")
+}
+
 func TestBundleArchiveSearchSection(t *testing.T) {
 	b := Bundle()
 
