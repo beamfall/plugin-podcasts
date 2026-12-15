@@ -41,11 +41,19 @@ const PluginID = "podcasts"
 // Bundle returns the Podcast plugin's declarative contribution.
 func Bundle() sdk.Bundle {
 	return sdk.Bundle{
-		ID:           PluginID,
-		Version:      bundleVersion,
-		SDKFloor:     "0.7.1",
-		SDKCeiling:   "0.7.1",
-		PlayerSpecs:  playerSpecs(),
+		ID:          PluginID,
+		Version:     bundleVersion,
+		SDKFloor:    "0.7.1",
+		SDKCeiling:  "0.7.1",
+		PlayerSpecs: playerSpecs(),
+		Calendar: &sdk.CalendarSpec{
+			Enabled:          true,
+			DateFields:       []string{"date", "release-date"},
+			GroupByContainer: true,
+			ArtworkSlot:      "square",
+			CardStyle:        "episode",
+			Label:            sdk.L("New Episodes"),
+		},
 		DisplayName:  sdk.LocaleString{"en": "Podcasts", "fr": "Balados"},
 		MediaLabel:   sdk.LocaleString{"en": "Episode", "fr": "Épisode"},
 		MediaClasses: []string{"audio"},

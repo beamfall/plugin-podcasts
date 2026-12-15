@@ -221,3 +221,19 @@ func TestBundlePodcastIndexCredentialsAreSecretSetupFields(t *testing.T) {
 		t.Errorf("NonSecret kept %d secret values", len(got.Values))
 	}
 }
+
+func TestBundleCalendarDeclaration(t *testing.T) {
+	b := Bundle()
+	if err := sdk.ValidateBundle(b); err != nil {
+		t.Fatalf("ValidateBundle: %v", err)
+	}
+	if b.Calendar == nil || !b.Calendar.Enabled {
+		t.Fatalf("Bundle().Calendar = %+v, want enabled", b.Calendar)
+	}
+	if b.Calendar.ArtworkSlot != "square" || b.Calendar.CardStyle != "episode" || !b.Calendar.GroupByContainer {
+		t.Fatalf("unexpected Calendar fields: %+v", b.Calendar)
+	}
+	if len(b.Calendar.DateFields) != 2 || b.Calendar.DateFields[0] != "date" || b.Calendar.DateFields[1] != "release-date" {
+		t.Fatalf("DateFields = %v, want [date release-date]", b.Calendar.DateFields)
+	}
+}
