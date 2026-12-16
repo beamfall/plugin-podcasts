@@ -19,7 +19,7 @@ SDK_IF = "${{ inputs.sdk_ref != '' }}"
 FUZZ_IF = "${{ github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' }}"
 SDK_CHECKOUT = """      - name: Checkout SDK override
         if: ${{ inputs.sdk_ref != '' }}
-        uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: beamfall/plugin-sdk
           ref: ${{ inputs.sdk_ref }}
@@ -32,7 +32,7 @@ SDK_USE = """      - name: Use SDK override
 SDK_STEPS = {
     "Checkout SDK override": {
         "if": SDK_IF,
-        "uses": "actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1",
+        "uses": "actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1",
         "with": {
             "repository": "beamfall/plugin-sdk",
             "ref": "${{ inputs.sdk_ref }}",
@@ -73,7 +73,7 @@ JOB_SPECS = {
                 "run": "python3 .github/workflows/coverage_gate.py",
             },
             "golangci-lint": {
-                "uses": "golangci/golangci-lint-action@4afd733a84b1f43292c63897423277bb7f4313a9 # v8.0.0",
+                "uses": "golangci/golangci-lint-action@ba0d7d2ec06a0ea1cb5fa41b2e4a3ab91d21278a # v9.3.0",
                 "with": {
                     "version": "v2.15.0",
                     "working-directory": "beamfall-plugin-podcasts",
@@ -452,7 +452,7 @@ class GateContractTest(unittest.TestCase):
             ("gate contracts", "working-directory", "run", "script/gate.sh contracts"),
             ("govulncheck", "working-directory", "run", "go -C tools tool govulncheck -C .. ./..."),
             ("tests and per-package coverage", "working-directory", "run", "python3 .github/workflows/coverage_gate.py"),
-            ("golangci-lint", "uses", "uses", "golangci/golangci-lint-action@4afd733a84b1f43292c63897423277bb7f4313a9 # v8.0.0"),
+            ("golangci-lint", "uses", "uses", "golangci/golangci-lint-action@ba0d7d2ec06a0ea1cb5fa41b2e4a3ab91d21278a # v9.3.0"),
             ("race", "working-directory", "run", "script/gate.sh race"),
             ("Require fast and race jobs", "env", None, None),
             ("bounded OPML fuzz", "working-directory", "run", "script/gate.sh fuzz"),
