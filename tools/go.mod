@@ -1,6 +1,6 @@
 module github.com/beamfall/plugin-podcasts/tools
 
-go 1.27.4
+go 1.27.5
 
 require (
 	golang.org/x/mod v0.43.0 // indirect
