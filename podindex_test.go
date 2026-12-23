@@ -446,7 +446,9 @@ func TestCategoriesRespectsCacheAndBudget(t *testing.T) {
 
 	now = now.Add(61 * time.Second)
 	for i := 0; i < piBudgetPerWindow; i++ {
-		policy.admit()
+		if _, err := policy.admit(); err != nil {
+			t.Fatalf("admit %d: %v", i, err)
+		}
 	}
 	if _, err := c.Categories(context.Background()); !errors.Is(err, ErrRateLimited) {
 		t.Fatalf("err = %v, want ErrRateLimited", err)
