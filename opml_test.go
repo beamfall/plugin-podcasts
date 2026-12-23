@@ -405,3 +405,98 @@ func TestExportOPMLRejectsUnsafeFeedURLWithoutEchoing(t *testing.T) {
 		})
 	}
 }
+
+func TestExportOPMLEnforcesParseLimits(t *testing.T) {
+	t.Run("outline count boundary", func(t *testing.T) {
+		atLimit := Document{
+			Title:    "At limit",
+			Outlines: make([]Outline, maxOPMLOutlines),
+		}
+		for i := range atLimit.Outlines {
+			atLimit.Outlines[i] = Outline{Text: "Show"}
+		}
+		data, err := ExportOPML(atLimit)
+		if err != nil {
+			t.Fatalf("ExportOPML at maxOPMLOutlines returned error: %v", err)
+		}
+		if _, err := ParseOPML(bytes.NewReader(data)); err != nil {
+			t.Fatalf("ParseOPML at maxOPMLOutlines returned error: %v", err)
+		}
+
+		overFlat := Document{
+			Title:    "Over flat",
+			Outlines: make([]Outline, maxOPMLOutlines+1),
+		}
+		for i := range overFlat.Outlines {
+			overFlat.Outlines[i] = Outline{Text: "Show"}
+		}
+		if _, err := ExportOPML(overFlat); !errors.Is(err, ErrOPMLTooManyOutlines) {
+			t.Fatalf("ExportOPML over maxOPMLOutlines = %v, want ErrOPMLTooManyOutlines", err)
+		}
+
+		overNested := Document{
+			Title: "Over nested",
+			Outlines: []Outline{
+				{
+					Text:     "Folder",
+					Children: make([]Outline, maxOPMLOutlines),
+				},
+			},
+		}
+		for i := range overNested.Outlines[0].Children {
+			overNested.Outlines[0].Children[i] = Outline{Text: "Show"}
+		}
+		if _, err := ExportOPML(overNested); !errors.Is(err, ErrOPMLTooManyOutlines) {
+			t.Fatalf("ExportOPML over nested maxOPMLOutlines = %v, want ErrOPMLTooManyOutlines", err)
+		}
+	})
+
+	t.Run("depth boundary", func(t *testing.T) {
+		buildNested := func(levels int) Document {
+			cur := Outline{Text: "Leaf"}
+			for i := 1; i < levels; i++ {
+				cur = Outline{Text: "Folder", Children: []Outline{cur}}
+			}
+			return Document{Title: "Nested", Outlines: []Outline{cur}}
+		}
+
+		// <opml> (1) -> <body> (2) -> maxOPMLDepth-2 nested outlines reaches depth maxOPMLDepth.
+		atLimit := buildNested(maxOPMLDepth - 2)
+		data, err := ExportOPML(atLimit)
+		if err != nil {
+			t.Fatalf("ExportOPML at maxOPMLDepth returned error: %v", err)
+		}
+		if _, err := ParseOPML(bytes.NewReader(data)); err != nil {
+			t.Fatalf("ParseOPML at maxOPMLDepth returned error: %v", err)
+		}
+
+		overLimit := buildNested(maxOPMLDepth - 1)
+		if _, err := ExportOPML(overLimit); !errors.Is(err, ErrOPMLTooDeep) {
+			t.Fatalf("ExportOPML over maxOPMLDepth = %v, want ErrOPMLTooDeep", err)
+		}
+	})
+
+	t.Run("byte limit boundary", func(t *testing.T) {
+		base, err := ExportOPML(Document{})
+		if err != nil {
+			t.Fatalf("ExportOPML(empty) returned error: %v", err)
+		}
+		exactTitleLen := maxOPMLBytes - len(base)
+		atLimit := Document{Title: strings.Repeat("a", exactTitleLen)}
+		data, err := ExportOPML(atLimit)
+		if err != nil {
+			t.Fatalf("ExportOPML at maxOPMLBytes returned error: %v", err)
+		}
+		if len(data) != maxOPMLBytes {
+			t.Fatalf("ExportOPML len = %d, want %d", len(data), maxOPMLBytes)
+		}
+		if _, err := ParseOPML(bytes.NewReader(data)); err != nil {
+			t.Fatalf("ParseOPML at maxOPMLBytes returned error: %v", err)
+		}
+
+		overLimit := Document{Title: strings.Repeat("a", exactTitleLen+1)}
+		if _, err := ExportOPML(overLimit); !errors.Is(err, ErrOPMLTooLarge) {
+			t.Fatalf("ExportOPML over maxOPMLBytes = %v, want ErrOPMLTooLarge", err)
+		}
+	})
+}
