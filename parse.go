@@ -95,6 +95,8 @@ var (
 	// Season and episode together: S02E05, "S2 E5", "Season 2 Episode 5",
 	// "Season 2, Ep. 5".
 	reSeasonEpisode = regexp.MustCompile(`(?i)s(?:eason\s*)?(\d{1,4})\s*[,-]?\s*e(?:p(?:isode)?\.?\s*)?(\d{1,5})`)
+	// The serial preset also emits a standalone season before the title.
+	reSeasonPrefix = regexp.MustCompile(`(?i)^s(\d{2,4}) - `)
 	// A labelled episode number: "Episode 42", "Ep 42", "Ep. 42", "#42".
 	reEpisodeLabel = regexp.MustCompile(`(?i)(?:(?:episode|ep\.?)\s*|#\s?)(\d{1,5})`)
 	// A segment that is nothing but a number, optionally "E"-prefixed.
@@ -238,6 +240,13 @@ func nextMarker(text string, used markerKind) (start, end int, m marker, ok bool
 				season:  atoi(text[loc[2]:loc[3]]),
 				episode: atoi(text[loc[4]:loc[5]]),
 			})
+		}
+	}
+	if used&kindSeason == 0 {
+		if match := reSeasonPrefix.FindStringSubmatch(text); match != nil {
+			if season := atoi(match[1]); season > 0 {
+				consider(0, len(match[0]), marker{kinds: kindSeason, season: season})
+			}
 		}
 	}
 	if used&kindEpisode == 0 {

@@ -6,20 +6,38 @@ import sdk "github.com/beamfall/plugin-sdk"
 // episodes under per-show container directories, match transcript/chapter/art
 // stem sidecars, write back podcast audio tags, and flag disk hygiene issues.
 func fileManagementSpec() *sdk.FileManagementSpec {
+	// The SDK accepts literal fallbacks only. Keep local and feed sources
+	// separate so a file carrying both names gets a single show directory.
+	const (
+		local  = `{media.show}/`
+		feed   = `{rel.episode.title}/`
+		dated  = `[{media.date|iso} - ]{title}.{ext}`
+		serial = `[Season {media.season|pad:2}/][S{media.season|pad:2} - ][E{media.episode-number|pad:2} - ]{title}.{ext}`
+	)
 	return &sdk.FileManagementSpec{
 		StorageBacked:  true,
 		FolderUnitMode: "container-dir",
 		Presets: []sdk.NamingPresetSpec{
 			{
 				ID:          "date-ordered",
-				DisplayName: sdk.LocaleString{"en": "Show / Date - Title", "fr": "Émission / Date - Titre"},
-				Template:    `{rel.episode.title??"Unknown Show"}/[{media.date|iso} - ]{title}.{ext}`,
+				DisplayName: sdk.LocaleString{"en": "Local show / Date - Title", "fr": "Émission locale / Date - Titre"},
+				Template:    local + dated,
 				Default:     true,
 			},
 			{
 				ID:          "serial-season-episode",
-				DisplayName: sdk.LocaleString{"en": "Show / Season / Episode", "fr": "Émission / Saison / Épisode"},
-				Template:    `{rel.episode.title??"Unknown Show"}/[Season {media.season|pad:2}/][S{media.season|pad:2} - ][E{media.episode-number|pad:2} - ]{title}.{ext}`,
+				DisplayName: sdk.LocaleString{"en": "Local show / Season / Episode", "fr": "Émission locale / Saison / Épisode"},
+				Template:    local + serial,
+			},
+			{
+				ID:          "feed-date-ordered",
+				DisplayName: sdk.LocaleString{"en": "Feed show / Date - Title", "fr": "Émission du flux / Date - Titre"},
+				Template:    feed + dated,
+			},
+			{
+				ID:          "feed-serial-season-episode",
+				DisplayName: sdk.LocaleString{"en": "Feed show / Season / Episode", "fr": "Émission du flux / Saison / Épisode"},
+				Template:    feed + serial,
 			},
 		},
 		CompanionSidecars: []sdk.CompanionSidecarSpec{
