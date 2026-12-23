@@ -1,0 +1,132 @@
+package podcasts
+
+import sdk "github.com/beamfall/plugin-sdk"
+
+// fileManagementSpec declares how Podcast Libraries organize downloaded
+// episodes under per-show container directories, match transcript/chapter/art
+// stem sidecars, write back podcast audio tags, and flag disk hygiene issues.
+func fileManagementSpec() *sdk.FileManagementSpec {
+	return &sdk.FileManagementSpec{
+		StorageBacked:  true,
+		FolderUnitMode: "container-dir",
+		Presets: []sdk.NamingPresetSpec{
+			{
+				ID:          "date-ordered",
+				DisplayName: sdk.LocaleString{"en": "Show / Date - Title", "fr": "Émission / Date - Titre"},
+				Template:    `{rel.episode.title??"Unknown Show"}/[{media.date|iso} - ]{title}.{ext}`,
+				Default:     true,
+			},
+			{
+				ID:          "serial-season-episode",
+				DisplayName: sdk.LocaleString{"en": "Show / Season / Episode", "fr": "Émission / Saison / Épisode"},
+				Template:    `{rel.episode.title??"Unknown Show"}/[Season {media.season|pad:2}/][S{media.season|pad:2}][E{media.episode-number|pad:2} - ]{title}.{ext}`,
+			},
+		},
+		CompanionSidecars: []sdk.CompanionSidecarSpec{
+			{
+				Kind:            "caption",
+				MatchMode:       "stem-exact",
+				Extensions:      []string{"vtt", "srt", "txt"},
+				RenameWithMedia: true,
+			},
+			{
+				Kind:            "caption",
+				MatchMode:       "stem-dot",
+				Extensions:      []string{"vtt", "srt"},
+				RenameWithMedia: true,
+			},
+			{
+				Kind:            "metadata",
+				MatchMode:       "stem-exact",
+				Extensions:      []string{"json"},
+				RenameWithMedia: true,
+			},
+			{
+				Kind:            "artwork",
+				MatchMode:       "stem-exact",
+				Extensions:      []string{"jpg", "jpeg", "png", "webp"},
+				RenameWithMedia: true,
+			},
+		},
+		TagWriteback: &sdk.TagWritebackSpec{
+			Formats:          []string{"id3v2", "vorbis", "mp4"},
+			EmbedArtworkSlot: "poster",
+			FieldMappings: []sdk.TagFieldMappingSpec{
+				{
+					Source: "media.show",
+					FormatKeys: map[string]string{
+						"id3v2":  "TALB",
+						"vorbis": "ALBUM",
+						"mp4":    "©alb",
+					},
+					MultiValue: "first",
+					Writable:   true,
+				},
+				{
+					Source: "title",
+					FormatKeys: map[string]string{
+						"id3v2":  "TIT2",
+						"vorbis": "TITLE",
+						"mp4":    "©nam",
+					},
+					MultiValue: "first",
+					Writable:   true,
+				},
+				{
+					Source: "media.description",
+					FormatKeys: map[string]string{
+						"id3v2":  "COMM",
+						"vorbis": "DESCRIPTION",
+						"mp4":    "desc",
+					},
+					MultiValue: "first",
+					Writable:   true,
+				},
+				{
+					Source: "media.guid",
+					FormatKeys: map[string]string{
+						"id3v2":  "TGID",
+						"vorbis": "PODCASTID",
+						"mp4":    "egid",
+					},
+					MultiValue: "first",
+					Writable:   true,
+				},
+				{
+					Source: "media.date",
+					FormatKeys: map[string]string{
+						"id3v2":  "TDRL",
+						"vorbis": "DATE",
+						"mp4":    "©day",
+					},
+					MultiValue: "first",
+					Writable:   true,
+				},
+				{
+					Source: "media.season",
+					FormatKeys: map[string]string{
+						"id3v2":  "TXXX:SEASON",
+						"vorbis": "SEASONNUMBER",
+						"mp4":    "tvsn",
+					},
+					MultiValue: "first",
+					Writable:   true,
+				},
+				{
+					Source: "media.episode-number",
+					FormatKeys: map[string]string{
+						"id3v2":  "TRCK",
+						"vorbis": "EPISODENUMBER",
+						"mp4":    "tves",
+					},
+					MultiValue: "first",
+					Writable:   true,
+				},
+			},
+		},
+		HygieneRules: &sdk.DiskHygieneSpec{
+			JunkGlobs:             []string{".DS_Store", "Thumbs.db", "desktop.ini", "*.tmp", "*.part"},
+			FlagUnmatchedSidecars: true,
+		},
+	}
+}

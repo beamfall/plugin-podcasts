@@ -3,7 +3,7 @@ module github.com/beamfall/plugin-podcasts
 go 1.27.5
 
 require (
-	github.com/beamfall/plugin-sdk v0.7.12
+	github.com/beamfall/plugin-sdk v0.7.13
 	modernc.org/sqlite v1.64.0
 )
 
