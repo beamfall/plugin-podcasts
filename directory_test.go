@@ -221,6 +221,39 @@ func TestArtworkRejectsLocalHosts(t *testing.T) {
 	}
 }
 
+func TestDirectoryNumericArtwork(t *testing.T) {
+	const feed = "https://ok.example/feed.xml"
+	for _, tc := range []struct {
+		host string
+		keep bool
+	}{
+		{"127.1", false}, {"2130706433", false}, {"0x7f000001", false},
+		{"0177.0.0.1", false}, {"0X7F.00.1.:8080", false}, {"127.0.0.0x1", false},
+		{"10.1", false}, {"0xa9fea9fe", false}, {"0", false}, {"127。1", false},
+		{"8.8.8.8", true}, {"127.1.cdn.example", true}, {"0xabc.example", true},
+		{"xn--bcher-kva.example", true}, {"１２７.１", false},
+	} {
+		art := "https://" + tc.host + "/art"
+		want := ""
+		if tc.keep {
+			want = art
+		}
+		for _, provider := range []struct {
+			name  string
+			parse func([]byte) ([]Feed, error)
+			body  string
+		}{
+			{"iTunes", parseITunesResults, `{"results":[{"feedUrl":"` + feed + `","artworkUrl600":"` + art + `"}]}`},
+			{"Podcast Index", parseFeeds, `{"status":"true","feeds":[{"url":"` + feed + `","image":"` + art + `"}]}`},
+		} {
+			feeds, err := provider.parse([]byte(provider.body))
+			if err != nil || len(feeds) != 1 || feeds[0].FeedURL != feed || feeds[0].ArtworkURL != want {
+				t.Errorf("%s host %q: got %+v, %v; want feed %q with artwork %q", provider.name, tc.host, feeds, err, feed, want)
+			}
+		}
+	}
+}
+
 func TestParseITunesResultsDropsUnsafeArtworkKeepsFeed(t *testing.T) {
 	body := `{"results":[
 		{"collectionName":"Bad Art","feedUrl":"https://ok.example/feed.xml","artworkUrl600":"javascript:alert(1)"},

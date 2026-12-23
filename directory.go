@@ -132,6 +132,11 @@ func safeArtworkURL(raw string) string {
 	if err != nil {
 		return ""
 	}
+	// Require IDNs in ASCII (punycode) form: browser normalization can
+	// otherwise turn Unicode digits and separators into an IP literal.
+	if strings.ContainsFunc(u.Hostname(), func(r rune) bool { return r > 127 }) {
+		return ""
+	}
 	host := strings.TrimSuffix(strings.ToLower(u.Hostname()), ".")
 	if host == "" || host == "localhost" || strings.HasSuffix(host, ".localhost") {
 		return ""
@@ -141,8 +146,20 @@ func safeArtworkURL(raw string) string {
 		if !ip.IsGlobalUnicast() || ip.IsPrivate() || ip.Zone() != "" {
 			return ""
 		}
+	} else if endsInNumber(host) {
+		return ""
 	}
 	return safe
+}
+
+// Browsers try IPv4 parsing for a numeric final label (WHATWG URL).
+// Reject noncanonical forms such as 127.1, 0177.1 and 0x7f000001.
+func endsInNumber(host string) bool {
+	last := host[strings.LastIndexByte(host, '.')+1:]
+	if hex, ok := strings.CutPrefix(last, "0x"); ok {
+		return strings.Trim(hex, "0123456789abcdef") == ""
+	}
+	return last != "" && strings.Trim(last, "0123456789") == ""
 }
 
 // Directory queries both directory-discovery sources. The
