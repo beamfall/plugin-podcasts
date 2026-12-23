@@ -237,3 +237,29 @@ func TestBundleCalendarDeclaration(t *testing.T) {
 		t.Fatalf("DateFields = %v, want [date release-date]", b.Calendar.DateFields)
 	}
 }
+
+func TestBundleMediaSubtitle(t *testing.T) {
+	b := Bundle()
+	if err := sdk.ValidateBundle(b); err != nil {
+		t.Fatalf("ValidateBundle: %v", err)
+	}
+	if len(b.MediaSubtitle) != 3 {
+		t.Fatalf("len(MediaSubtitle) = %d, want 3", len(b.MediaSubtitle))
+	}
+	lookup := func(vals map[string]string) func(string) (string, bool) {
+		return func(name string) (string, bool) {
+			v, ok := vals[name]
+			return v, ok
+		}
+	}
+	all := map[string]string{"show": "Tech Talk", "sequence": "2", "index": "14"}
+	if got := sdk.RenderMediaSubtitle(b.MediaSubtitle, "en", lookup(all)); got != "Tech Talk · S2 · E14" {
+		t.Errorf("en full subtitle = %q, want %q", got, "Tech Talk · S2 · E14")
+	}
+	if got := sdk.RenderMediaSubtitle(b.MediaSubtitle, "fr", lookup(all)); got != "Tech Talk · S2 · É14" {
+		t.Errorf("fr full subtitle = %q, want %q", got, "Tech Talk · S2 · É14")
+	}
+	if got := sdk.RenderMediaSubtitle(b.MediaSubtitle, "en", lookup(map[string]string{"show": "Tech Talk"})); got != "Tech Talk" {
+		t.Errorf("show-only subtitle = %q, want %q", got, "Tech Talk")
+	}
+}

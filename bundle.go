@@ -57,6 +57,11 @@ func Bundle() sdk.Bundle {
 		DisplayName:  sdk.LocaleString{"en": "Podcasts", "fr": "Balados"},
 		MediaLabel:   sdk.LocaleString{"en": "Episode", "fr": "Épisode"},
 		MediaClasses: []string{"audio"},
+		MediaSubtitle: []sdk.LocaleString{
+			sdk.L("{show}"),
+			sdk.L("S{sequence}"),
+			{"en": "E{index}", "fr": "É{index}"},
+		},
 		// A podcast Library shows a broadcast glyph, not the audio default
 		// (a music note).
 		LibraryDefaults: sdk.LibraryDefaults{Icon: podcastLibraryIcon},

@@ -12,11 +12,14 @@ import (
 	sdk "github.com/beamfall/plugin-sdk"
 )
 
-// Parser implements sdk.FilenameParser for local episode files. Embedded tags
-// are authoritative: it reuses the tag mapping the hydration seam uses
-// (MapHydration), so a tagged title, episode number, season and date win, and
-// the filename and folder only fill what the tags do not carry.
+// Parser implements sdk.FilenameParser and sdk.MediaFieldParser for local
+// episode files. Embedded tags are authoritative: it reuses the tag mapping the
+// hydration seam uses (MapHydration), so a tagged title, episode number,
+// season, date, show and description win, and the filename and folder only fill
+// what the tags do not carry.
 type Parser struct{}
+
+var _ sdk.MediaFieldParser = (*Parser)(nil)
 
 // NewParser returns a ready Parser.
 func NewParser() *Parser { return &Parser{} }
@@ -42,6 +45,21 @@ func (p *Parser) Parse(path string, probe sdk.ParseProbe) (sdk.ParsedMedia, bool
 		parsed.Sequence = strconv.Itoa(h.SeasonNumber)
 	}
 	return parsed, true
+}
+
+// ParseMediaFields implements sdk.MediaFieldParser, returning the declared
+// text Media fields ("show" and "description") derived from embedded tags and
+// the file path via MapHydration.
+func (p *Parser) ParseMediaFields(path string, probe sdk.ParseProbe) []sdk.ParsedTextField {
+	h := MapHydration(probe.Tags, path)
+	var fields []sdk.ParsedTextField
+	if h.Show != "" {
+		fields = append(fields, sdk.ParsedTextField{Name: sourceShow, Text: h.Show})
+	}
+	if h.Description != "" {
+		fields = append(fields, sdk.ParsedTextField{Name: sourceDescription, Text: h.Description})
+	}
+	return fields
 }
 
 // pathHints is what a path alone says about an episode file.

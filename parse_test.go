@@ -336,3 +336,65 @@ func TestParsePathNeverDanglesSeparators(t *testing.T) {
 		}
 	}
 }
+
+func TestParserParseMediaFields(t *testing.T) {
+	p := NewParser()
+
+	cases := []struct {
+		name  string
+		path  string
+		probe sdk.ParseProbe
+		want  []sdk.ParsedTextField
+	}{
+		{
+			name: "tagged show and description win over filename",
+			path: "Wrong Show/Wrong Show - 042 - Episode Title.mp3",
+			probe: sdk.ParseProbe{
+				HasAudio: true,
+				Tags: map[string]string{
+					"ALBUM":       "Tagged Show",
+					"SYNOPSIS":    "Long episode notes\r\nwith details.",
+					"DESCRIPTION": "Short fallback",
+				},
+			},
+			want: []sdk.ParsedTextField{
+				{Name: "show", Text: "Tagged Show"},
+				{Name: "description", Text: "Long episode notes\nwith details."},
+			},
+		},
+		{
+			name: "show inferred from filename when untagged",
+			path: "Show Name - 042 - Episode Title.mp3",
+			want: []sdk.ParsedTextField{
+				{Name: "show", Text: "Show Name"},
+			},
+		},
+		{
+			name: "show inferred from folder when filename omits show",
+			path: "Library/Folder Show/Season 2/05 - Episode Title.mp3",
+			want: []sdk.ParsedTextField{
+				{Name: "show", Text: "Folder Show"},
+			},
+		},
+		{
+			name:  "generic folder and bare title yield no fields",
+			path:  "Podcasts/5 Ways to Win.mp3",
+			probe: sdk.ParseProbe{HasAudio: true},
+			want:  nil,
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			got := p.ParseMediaFields(tc.path, tc.probe)
+			if len(got) != len(tc.want) {
+				t.Fatalf("ParseMediaFields() = %+v, want %+v", got, tc.want)
+			}
+			for i := range tc.want {
+				if got[i] != tc.want[i] {
+					t.Errorf("ParseMediaFields()[%d] = %+v, want %+v", i, got[i], tc.want[i])
+				}
+			}
+		})
+	}
+}
