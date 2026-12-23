@@ -19,7 +19,7 @@ func fileManagementSpec() *sdk.FileManagementSpec {
 			{
 				ID:          "serial-season-episode",
 				DisplayName: sdk.LocaleString{"en": "Show / Season / Episode", "fr": "Émission / Saison / Épisode"},
-				Template:    `{rel.episode.title??"Unknown Show"}/[Season {media.season|pad:2}/][S{media.season|pad:2}][E{media.episode-number|pad:2} - ]{title}.{ext}`,
+				Template:    `{rel.episode.title??"Unknown Show"}/[Season {media.season|pad:2}/][S{media.season|pad:2} - ][E{media.episode-number|pad:2} - ]{title}.{ext}`,
 			},
 		},
 		CompanionSidecars: []sdk.CompanionSidecarSpec{
@@ -53,11 +53,28 @@ func fileManagementSpec() *sdk.FileManagementSpec {
 			EmbedArtworkSlot: "poster",
 			FieldMappings: []sdk.TagFieldMappingSpec{
 				{
-					Source: "media.show",
+					// Feed-backed episodes carry their show name on the
+					// container relation (rel.episode.title); map it to the
+					// canonical album tag so players group episodes by show.
+					Source: "rel.episode.title",
 					FormatKeys: map[string]string{
 						"id3v2":  "TALB",
 						"vorbis": "ALBUM",
 						"mp4":    "©alb",
+					},
+					MultiValue: "first",
+					Writable:   true,
+				},
+				{
+					// Local-file episodes without a show container carry the
+					// show name on media.show; write to distinct show frames so
+					// it does not collide with rel.episode.title while still
+					// round-tripping through MapHydration ("album", "show").
+					Source: "media.show",
+					FormatKeys: map[string]string{
+						"id3v2":  "TXXX:SHOW",
+						"vorbis": "SHOW",
+						"mp4":    "tvsh",
 					},
 					MultiValue: "first",
 					Writable:   true,
@@ -73,6 +90,8 @@ func fileManagementSpec() *sdk.FileManagementSpec {
 					Writable:   true,
 				},
 				{
+					// Episode show notes (media.description; built-in summary
+					// is not a filetemplate token yet).
 					Source: "media.description",
 					FormatKeys: map[string]string{
 						"id3v2":  "COMM",

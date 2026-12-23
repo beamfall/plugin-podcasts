@@ -86,7 +86,7 @@ func MapHydration(tags map[string]string, path string) Hydration {
 	h.setText(&h.Show, sourceShow, firstTagValue(lookup, "album", "show"), HydrationSourceTag)
 	h.setText(&h.Author, sourceAuthor, firstTagValue(lookup, "album_artist", "albumartist", "artist", "author"), HydrationSourceTag)
 	h.setNumber(&h.EpisodeNumber, sourceEpisode, tagEpisodeNumber(lookup), HydrationSourceTag)
-	h.setNumber(&h.SeasonNumber, sourceSeason, boundedOrdinal(leadingInt(firstTagValue(lookup, "season_number", "season")), maxSeasonNumber), HydrationSourceTag)
+	h.setNumber(&h.SeasonNumber, sourceSeason, boundedOrdinal(leadingInt(firstTagValue(lookup, "season_number", "seasonnumber", "season")), maxSeasonNumber), HydrationSourceTag)
 	// The long form first: MP4 files carry a truncated "description" beside
 	// the full "synopsis". A free-form comment is the last resort.
 	h.setText(&h.Description, sourceDescription, cleanDescription(firstTagValue(lookup,
@@ -135,7 +135,7 @@ func (h *Hydration) setNumber(member *int, key string, value int, source string)
 // tagEpisodeNumber reads the episode ordinal: the MP4 episode sort number, the
 // track number ("5" or "5/12"), or an episode id that is nothing but a number.
 func tagEpisodeNumber(lookup map[string]string) int {
-	for _, key := range []string{"episode_sort", "track", "tracknumber"} {
+	for _, key := range []string{"episode_sort", "episodenumber", "track", "tracknumber"} {
 		if n := boundedOrdinal(leadingInt(lookup[key]), maxEpisodeNumber); n > 0 {
 			return n
 		}
