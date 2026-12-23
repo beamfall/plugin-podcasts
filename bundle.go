@@ -257,6 +257,28 @@ func Bundle() sdk.Bundle {
 				Source:      sdk.SourceSpec{Kind: "all-items"},
 			},
 		}}},
+		HomeRows: []sdk.HomeRowSpec{
+			{
+				SectionSpec: sdk.SectionSpec{
+					ID:          "latest-episodes",
+					Kind:        "shelf",
+					Title:       sdk.LocaleString{"en": "Latest Episodes", "fr": "Derniers épisodes"},
+					ArtworkSlot: "poster",
+					Source:      sdk.SourceSpec{Kind: "subscription-new"},
+				},
+				Suggested: true,
+			},
+			{
+				SectionSpec: sdk.SectionSpec{
+					ID:          "continue-listening",
+					Kind:        "shelf",
+					Title:       sdk.LocaleString{"en": "Continue Listening", "fr": "Reprendre l'écoute"},
+					ArtworkSlot: "thumb",
+					Source:      sdk.SourceSpec{Kind: "continue-watching"},
+				},
+				Suggested: true,
+			},
+		},
 		Scrapers: []sdk.ScraperSpec{
 			{
 				// The feed is the scraper: the subscription's own RSS

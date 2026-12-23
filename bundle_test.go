@@ -263,3 +263,49 @@ func TestBundleMediaSubtitle(t *testing.T) {
 		t.Errorf("show-only subtitle = %q, want %q", got, "Tech Talk")
 	}
 }
+
+func TestBundleHomeRows(t *testing.T) {
+	b := Bundle()
+	if err := sdk.ValidateBundle(b); err != nil {
+		t.Fatalf("ValidateBundle: %v", err)
+	}
+	if len(b.HomeRows) != 2 {
+		t.Fatalf("len(Bundle().HomeRows) = %d, want 2", len(b.HomeRows))
+	}
+
+	want := []struct {
+		id         string
+		kind       string
+		sourceKind string
+		suggested  bool
+	}{
+		{id: "latest-episodes", kind: "shelf", sourceKind: "subscription-new", suggested: true},
+		{id: "continue-listening", kind: "shelf", sourceKind: "continue-watching", suggested: true},
+	}
+
+	suggestedCount := 0
+	for i, w := range want {
+		row := b.HomeRows[i]
+		if row.ID != w.id {
+			t.Errorf("HomeRows[%d].ID = %q, want %q", i, row.ID, w.id)
+		}
+		if row.Kind != w.kind {
+			t.Errorf("HomeRows[%d].Kind = %q, want %q", i, row.Kind, w.kind)
+		}
+		if row.Source.Kind != w.sourceKind {
+			t.Errorf("HomeRows[%d].Source.Kind = %q, want %q", i, row.Source.Kind, w.sourceKind)
+		}
+		if row.Suggested != w.suggested {
+			t.Errorf("HomeRows[%d].Suggested = %v, want %v", i, row.Suggested, w.suggested)
+		}
+		if row.Title["en"] == "" || row.Title["fr"] == "" {
+			t.Errorf("HomeRows[%d].Title missing en or fr: %v", i, row.Title)
+		}
+		if row.Suggested {
+			suggestedCount++
+		}
+	}
+	if suggestedCount > sdk.MaxSuggestedHomeRows {
+		t.Fatalf("suggested HomeRows = %d, exceeds MaxSuggestedHomeRows (%d)", suggestedCount, sdk.MaxSuggestedHomeRows)
+	}
+}
