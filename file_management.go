@@ -117,6 +117,15 @@ func fileManagementSpec() *sdk.FileManagementSpec {
 					Writable:   true,
 				},
 				{
+					// Older downloads carry description frames that outrank
+					// TDES; synopsis outranks them all. Listed first so TDES
+					// wins a tag readback.
+					Source:     "media.description",
+					FormatKeys: map[string]string{"id3v2": "TXXX:synopsis"},
+					MultiValue: "first",
+					Writable:   true,
+				},
+				{
 					// Episode show notes (media.description; built-in summary
 					// is not a filetemplate token yet), in the long-form tags
 					// hydration prefers over older short descriptions.

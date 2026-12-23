@@ -181,11 +181,11 @@ func TestFileManagementWritebackProbeRoundTrip(t *testing.T) {
 			},
 			feed: map[string]string{
 				"album": "Feed Serial", "SEASON": "2", "track": "5",
-				"title": "Pilot", "date": "2026-03-14", "TDES": "Show notes.",
+				"title": "Pilot", "date": "2026-03-14", "TDES": "Show notes.", "synopsis": "Show notes.", "description": "Old notes.",
 			},
 			local: map[string]string{
 				"SHOW": "Local Serial", "SEASON": "2", "track": "5",
-				"title": "Pilot", "date": "2026-03-14", "TDES": "Show notes.",
+				"title": "Pilot", "date": "2026-03-14", "TDES": "Show notes.", "synopsis": "Show notes.", "description": "Old notes.",
 			},
 		},
 		{
