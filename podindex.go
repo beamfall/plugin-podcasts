@@ -311,7 +311,7 @@ func parseFeeds(data []byte) ([]Feed, error) {
 		feeds = append(feeds, Feed{
 			Title:       f.Title,
 			FeedURL:     feedURL,
-			ArtworkURL:  f.ArtworkURL,
+			ArtworkURL:  safeArtworkURL(f.ArtworkURL),
 			Description: f.Description,
 		})
 	}

@@ -238,6 +238,16 @@ func TestBundleCalendarDeclaration(t *testing.T) {
 	}
 }
 
+func TestBundleLockableMediaFields(t *testing.T) {
+	b := Bundle()
+	if err := sdk.ValidateBundle(b); err != nil {
+		t.Fatalf("ValidateBundle: %v", err)
+	}
+	if len(b.LockableMediaFields) == 0 {
+		t.Fatal("LockableMediaFields is empty")
+	}
+}
+
 func TestBundleMediaSubtitle(t *testing.T) {
 	b := Bundle()
 	if err := sdk.ValidateBundle(b); err != nil {

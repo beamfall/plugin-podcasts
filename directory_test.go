@@ -212,3 +212,32 @@ func TestResolveDirectoryLink(t *testing.T) {
 		t.Fatalf("lookup without storefront = %v, want %s", failing.hits, want)
 	}
 }
+
+func TestArtworkRejectsLocalHosts(t *testing.T) {
+	for _, host := range []string{"127.0.0.1", "localhost.", "[::1]", "[::ffff:127.0.0.1]", "10.0.0.1", "169.254.169.254", ":80"} {
+		if got := safeArtworkURL("http://" + host + "/art"); got != "" {
+			t.Errorf("unexpected local artwork %q", got)
+		}
+	}
+}
+
+func TestParseITunesResultsDropsUnsafeArtworkKeepsFeed(t *testing.T) {
+	body := `{"results":[
+		{"collectionName":"Bad Art","feedUrl":"https://ok.example/feed.xml","artworkUrl600":"javascript:alert(1)"},
+		{"collectionName":"Cred Art","feedUrl":"https://ok.example/feed2.xml","artworkUrl600":"https://user:pass@cdn.example/art.jpg"},
+		{"collectionName":"Good Art","feedUrl":"https://ok.example/feed3.xml","artworkUrl600":"https://cdn.example/art.jpg"}
+	]}`
+	feeds, err := parseITunesResults([]byte(body))
+	if err != nil {
+		t.Fatalf("parseITunesResults: %v", err)
+	}
+	if len(feeds) != 3 {
+		t.Fatalf("feeds count = %d, want 3", len(feeds))
+	}
+	if feeds[0].ArtworkURL != "" || feeds[1].ArtworkURL != "" {
+		t.Fatalf("unsafe artwork was kept: %+v", feeds[:2])
+	}
+	if feeds[2].ArtworkURL != "https://cdn.example/art.jpg" {
+		t.Fatalf("valid artwork = %q, want https://cdn.example/art.jpg", feeds[2].ArtworkURL)
+	}
+}

@@ -366,3 +366,29 @@ func TestPodcastIndexLongRetryAfterHoldsProcess(t *testing.T) {
 		t.Fatalf("Search after Retry-After: %v", err)
 	}
 }
+
+func TestPodcastIndexClampsOverflowAndCapsHoldAndCache(t *testing.T) {
+	now := time.Date(2026, 12, 23, 12, 0, 0, 0, time.UTC)
+
+	// Huge Retry-After must clamp to 15m instead of overflowing time.Duration.
+	if d, ok := retryAfter(map[string][]string{"Retry-After": {"9223372036854775807"}}, now); !ok || d != piMaxHoldAndCache {
+		t.Fatalf("retryAfter(MaxInt64) = %v, %v; want %v, true", d, ok, piMaxHoldAndCache)
+	}
+	if d, ok := retryAfter(map[string][]string{"Retry-After": {"Wed, 23 Dec 2026 14:00:00 GMT"}}, now); !ok || d != piMaxHoldAndCache {
+		t.Fatalf("retryAfter(date) = %v, %v; want %v, true", d, ok, piMaxHoldAndCache)
+	}
+
+	// Huge max-age / s-maxage must clamp to 15m instead of overflowing.
+	for _, cc := range []string{"max-age=9223372036854775807", "s-maxage=9223372036854775807", "max-age=86400"} {
+		if d := cacheLifetime(map[string][]string{"Cache-Control": {cc}}, now); d != piMaxHoldAndCache {
+			t.Errorf("cacheLifetime(%q) = %v, want %v", cc, d, piMaxHoldAndCache)
+		}
+	}
+
+	// hold() caps holdUntil at 15m.
+	p := newPIPolicy(func() time.Time { return now }, sleepContext, func(d time.Duration) time.Duration { return 0 })
+	p.hold(24 * time.Hour)
+	if got := p.holdUntil.Sub(now); got != piMaxHoldAndCache {
+		t.Fatalf("holdUntil delta = %v, want %v", got, piMaxHoldAndCache)
+	}
+}

@@ -10,6 +10,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"math"
 	"math/rand/v2"
 	"slices"
 	"strconv"
@@ -30,6 +31,11 @@ const (
 	// piMaxInlineWait is the longest wait a search sits through. A longer
 	// Retry-After fails the search and holds the process instead.
 	piMaxInlineWait = 10 * time.Second
+	// piMaxHoldAndCache caps Retry-After, process holdUntil, and in-memory
+	// cache lifetimes so a hostile header cannot overflow time.Duration or
+	// wedge the process-wide client.
+	piMaxHoldAndCache        = 15 * time.Minute
+	piMaxHoldAndCacheSeconds = int64(piMaxHoldAndCache / time.Second)
 	// piCacheEntries bounds the in-memory result cache.
 	piCacheEntries = 256
 )
@@ -209,8 +215,13 @@ func (p *piPolicy) admit() (time.Time, error) {
 	return now, nil
 }
 
-// hold refuses every request in the process until wait has passed.
+// hold refuses every request in the process until wait has passed, capped at
+// piMaxHoldAndCache.
 func (p *piPolicy) hold(wait time.Duration) {
+	if wait <= 0 {
+		return
+	}
+	wait = min(wait, piMaxHoldAndCache)
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	if until := p.now().Add(wait); until.After(p.holdUntil) {
@@ -229,7 +240,8 @@ func (p *piPolicy) backoff(attempt int, header map[string][]string) time.Duratio
 	return wait
 }
 
-// retryAfter reads Retry-After as delay seconds or an HTTP date.
+// retryAfter reads Retry-After as delay seconds or an HTTP date, clamped to
+// piMaxHoldAndCache before converting to time.Duration.
 func retryAfter(header map[string][]string, now time.Time) (time.Duration, bool) {
 	raw := strings.TrimSpace(headerGet(header, "Retry-After"))
 	if raw == "" {
@@ -239,10 +251,10 @@ func retryAfter(header map[string][]string, now time.Time) (time.Duration, bool)
 		if secs < 0 {
 			return 0, false
 		}
-		return time.Duration(secs) * time.Second, true
+		return time.Duration(min(secs, piMaxHoldAndCacheSeconds)) * time.Second, true
 	}
 	if at, err := parseHTTPDate(raw); err == nil {
-		return max(at.Sub(now), 0), true
+		return min(max(at.Sub(now), 0), piMaxHoldAndCache), true
 	}
 	return 0, false
 }
@@ -338,12 +350,20 @@ func cacheLifetime(header map[string][]string, now time.Time) time.Duration {
 			sMaxAge = parseSeconds(value)
 		}
 	}
-	age := time.Duration(max(parseSeconds(headerGet(header, "Age")), 0)) * time.Second
+	ageSecs := max(parseSeconds(headerGet(header, "Age")), 0)
 	switch {
 	case sMaxAge >= 0:
-		return time.Duration(sMaxAge)*time.Second - age
+		delta := min(sMaxAge-ageSecs, piMaxHoldAndCacheSeconds)
+		if delta <= 0 {
+			return 0
+		}
+		return time.Duration(delta) * time.Second
 	case maxAge >= 0:
-		return time.Duration(maxAge)*time.Second - age
+		delta := min(maxAge-ageSecs, piMaxHoldAndCacheSeconds)
+		if delta <= 0 {
+			return 0
+		}
+		return time.Duration(delta) * time.Second
 	}
 	rawExpires := headerGet(header, "Expires")
 	if rawExpires == "" {
@@ -357,7 +377,13 @@ func cacheLifetime(header map[string][]string, now time.Time) time.Duration {
 	if date, err := parseHTTPDate(headerGet(header, "Date")); err == nil {
 		base = date
 	}
-	return expires.Sub(base) - age
+	const maxDurationSecs = math.MaxInt64 / int64(time.Second)
+	age := time.Duration(min(ageSecs, maxDurationSecs)) * time.Second
+	lifetime := expires.Sub(base)
+	if lifetime <= age {
+		return 0
+	}
+	return min(lifetime-age, piMaxHoldAndCache)
 }
 
 // parseSeconds reads a non-negative delta-seconds value, or -1.

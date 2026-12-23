@@ -249,14 +249,17 @@ func (s antennaPodSource) Stream(
 			return err
 		}
 		var mediaID int64
-		var feedURL, guid string
-		var read, position, duration int64
+		var feedURL, guid sql.NullString
+		var read, position, duration sql.NullInt64
 		if err := rows.Scan(&mediaID, &feedURL, &guid, &read, &position, &duration); err != nil {
 			return fmt.Errorf("%w: %w", ErrAntennaPodScanFailed, err)
 		}
-		state, err := antennaPodItemState(feedURL, guid, read, position, duration)
+		state, skip, err := antennaPodItemState(feedURL, guid, read, position, duration)
 		if err != nil {
 			return err
+		}
+		if skip {
+			continue
 		}
 		if err := pager.add(itemStateForeignItem(state), mediaID); err != nil {
 			return err
@@ -543,35 +546,6 @@ func (a opmlStreamAttrs) foreignItem(
 		return sdk.ForeignItem{}, false, ErrOvercastInvalidStarred
 	}
 	return itemStateForeignItem(state), true, nil
-}
-
-func antennaPodItemState(
-	feedURL string,
-	guid string,
-	read int64,
-	position int64,
-	duration int64,
-) (ItemState, error) {
-	parsedFeedURL, err := readSafeFeedURL(feedURL)
-	if err != nil {
-		return ItemState{}, fmt.Errorf("%w: %w", ErrAntennaPodInvalidRow, err)
-	}
-	if parsedFeedURL == "" {
-		return ItemState{}, fmt.Errorf("%w: empty feed URL", ErrAntennaPodInvalidRow)
-	}
-	guid = strings.TrimSpace(guid)
-	if guid == "" {
-		return ItemState{}, fmt.Errorf("%w: empty guid", ErrAntennaPodInvalidRow)
-	}
-	state := ItemState{FeedURL: parsedFeedURL, GUID: guid, Played: read == 1}
-	if duration > 0 {
-		progress := float64(position) / float64(duration)
-		if progress >= 0 && progress <= 1 {
-			state.Progress = progress
-			state.HasProgress = true
-		}
-	}
-	return state, nil
 }
 
 func itemStateForeignItem(state ItemState) sdk.ForeignItem {

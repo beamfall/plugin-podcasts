@@ -16,6 +16,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"net/netip"
 	"net/url"
 	"path"
 	"slices"
@@ -114,10 +115,34 @@ func parseITunesResults(data []byte) ([]Feed, error) {
 		feeds = append(feeds, Feed{
 			Title:      r.Title,
 			FeedURL:    feedURL,
-			ArtworkURL: r.ArtworkURL,
+			ArtworkURL: safeArtworkURL(r.ArtworkURL),
 		})
 	}
 	return feeds, nil
+}
+
+// Reject local literals before sending artwork to clients. Fetchers still
+// need to check resolved addresses and redirects at request time.
+func safeArtworkURL(raw string) string {
+	safe, err := readSafeFeedURL(raw)
+	if err != nil || safe == "" {
+		return ""
+	}
+	u, err := url.Parse(safe)
+	if err != nil {
+		return ""
+	}
+	host := strings.TrimSuffix(strings.ToLower(u.Hostname()), ".")
+	if host == "" || host == "localhost" || strings.HasSuffix(host, ".localhost") {
+		return ""
+	}
+	if ip, err := netip.ParseAddr(host); err == nil {
+		ip = ip.Unmap()
+		if !ip.IsGlobalUnicast() || ip.IsPrivate() || ip.Zone() != "" {
+			return ""
+		}
+	}
+	return safe
 }
 
 // Directory queries both directory-discovery sources. The
