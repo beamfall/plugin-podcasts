@@ -278,6 +278,62 @@ func WriteOPML(w io.Writer, doc Document) error {
 	return enc.Flush()
 }
 
+// ExportOPML serializes a subscription tree as a deterministic, XML-escaped
+// OPML 2.0 document that round-trips through ParseOPML. Documents exceeding
+// ParseOPML's outline, nesting, or byte limits or containing unsafe feed URLs
+// are rejected without echoing unsafe URLs in the returned error.
+func ExportOPML(doc Document) ([]byte, error) {
+	count := 0
+	// <opml> is depth 1 and <body> is depth 2, so top-level outlines sit at depth 3.
+	if err := validateExportOutlines(doc.Outlines, 3, &count); err != nil {
+		return nil, err
+	}
+	var buf bytes.Buffer
+	lw := &limitedOPMLWriter{w: &buf, remaining: maxOPMLBytes}
+	if err := WriteOPML(lw, doc); err != nil {
+		return nil, err
+	}
+	if buf.Len() > maxOPMLBytes {
+		return nil, ErrOPMLTooLarge
+	}
+	return buf.Bytes(), nil
+}
+
+type limitedOPMLWriter struct {
+	w         io.Writer
+	remaining int
+}
+
+func (lw *limitedOPMLWriter) Write(p []byte) (int, error) {
+	if len(p) > lw.remaining {
+		return 0, ErrOPMLTooLarge
+	}
+	n, err := lw.w.Write(p)
+	lw.remaining -= n
+	return n, err
+}
+
+func validateExportOutlines(outlines []Outline, depth int, count *int) error {
+	if len(outlines) > 0 && depth > maxOPMLDepth {
+		return ErrOPMLTooDeep
+	}
+	for _, outline := range outlines {
+		*count++
+		if *count > maxOPMLOutlines {
+			return ErrOPMLTooManyOutlines
+		}
+		if strings.TrimSpace(outline.XMLURL) != "" {
+			if _, err := readSafeFeedURL(outline.XMLURL); err != nil {
+				return err
+			}
+		}
+		if err := validateExportOutlines(outline.Children, depth+1, count); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 func toOPMLOutline(in Outline) opmlOutline {
 	out := opmlOutline{
 		Text:    strings.TrimSpace(in.Text),

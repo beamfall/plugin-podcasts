@@ -42,4 +42,26 @@ func TestBundlePlayerSpecs(t *testing.T) {
 	if got := b.PlayerSpecs[0].Inputs; got == nil || got.Horizontal != "skip-interval-scrubber" {
 		t.Fatalf("episode inputs = %+v, want horizontal skip-interval-scrubber", got)
 	}
+	spec := b.PlayerSpecs[0]
+	if spec.Skip == nil || spec.Skip.Back == nil || *spec.Skip.Back != 15 || spec.Skip.Forward == nil || *spec.Skip.Forward != 30 {
+		t.Fatalf("episode skip = %+v, want back=15 forward=30", spec.Skip)
+	}
+	if spec.PlaybackOptions == nil {
+		t.Fatalf("episode playbackOptions = nil, want speed, sleep-timer, trim-silence")
+	}
+	opts := spec.PlaybackOptions
+	if opts.Speed == nil || opts.Speed.Offered == nil || !*opts.Speed.Offered ||
+		opts.Speed.Default == nil || *opts.Speed.Default != 1 || opts.Speed.Remember != "per-container" ||
+		!reflect.DeepEqual(opts.Speed.Steps, []float64{0.75, 1, 1.25, 1.5, 1.75, 2}) {
+		t.Fatalf("episode playbackOptions.speed = %+v", opts.Speed)
+	}
+	if opts.SleepTimer == nil || opts.SleepTimer.Offered == nil || !*opts.SleepTimer.Offered ||
+		opts.SleepTimer.EndOfItem == nil || !*opts.SleepTimer.EndOfItem ||
+		opts.SleepTimer.EndOfChapter == nil || !*opts.SleepTimer.EndOfChapter ||
+		!reflect.DeepEqual(opts.SleepTimer.PresetsMinutes, []int{5, 15, 30, 45, 60}) {
+		t.Fatalf("episode playbackOptions.sleep-timer = %+v", opts.SleepTimer)
+	}
+	if opts.TrimSilence == nil || opts.TrimSilence.Offered == nil || !*opts.TrimSilence.Offered {
+		t.Fatalf("episode playbackOptions.trim-silence = %+v, want offered=true", opts.TrimSilence)
+	}
 }

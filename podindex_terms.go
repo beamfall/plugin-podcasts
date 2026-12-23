@@ -113,8 +113,9 @@ type piPolicy struct {
 }
 
 type piCacheEntry struct {
-	feeds   []Feed
-	expires time.Time
+	feeds      []Feed
+	categories []Category
+	expires    time.Time
 }
 
 // processPolicy is shared by every Client in the process.
@@ -248,22 +249,50 @@ func retryAfter(header map[string][]string, now time.Time) (time.Duration, bool)
 
 // cached returns a copy of a cached result that has not yet expired.
 func (p *piPolicy) cached(key string) ([]Feed, bool) {
-	p.mu.Lock()
-	defer p.mu.Unlock()
-	entry, ok := p.cache[key]
+	entry, ok := p.cachedEntry(key)
 	if !ok {
-		return nil, false
-	}
-	if !p.now().Before(entry.expires) {
-		delete(p.cache, key)
 		return nil, false
 	}
 	return slices.Clone(entry.feeds), true
 }
 
+// cachedCategories returns a copy of a cached category list that has not yet
+// expired.
+func (p *piPolicy) cachedCategories(key string) ([]Category, bool) {
+	entry, ok := p.cachedEntry(key)
+	if !ok {
+		return nil, false
+	}
+	return slices.Clone(entry.categories), true
+}
+
+func (p *piPolicy) cachedEntry(key string) (piCacheEntry, bool) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	entry, ok := p.cache[key]
+	if !ok {
+		return piCacheEntry{}, false
+	}
+	if !p.now().Before(entry.expires) {
+		delete(p.cache, key)
+		return piCacheEntry{}, false
+	}
+	return entry, true
+}
+
 // store caches feeds for exactly the lifetime the response header allows, and
 // not at all without one.
 func (p *piPolicy) store(key string, feeds []Feed, header map[string][]string) {
+	p.storeEntry(key, piCacheEntry{feeds: slices.Clone(feeds)}, header)
+}
+
+// storeCategories caches categories for exactly the lifetime the response
+// header allows, and not at all without one.
+func (p *piPolicy) storeCategories(key string, categories []Category, header map[string][]string) {
+	p.storeEntry(key, piCacheEntry{categories: slices.Clone(categories)}, header)
+}
+
+func (p *piPolicy) storeEntry(key string, entry piCacheEntry, header map[string][]string) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	now := p.now()
@@ -271,21 +300,22 @@ func (p *piPolicy) store(key string, feeds []Feed, header map[string][]string) {
 	if lifetime <= 0 {
 		return
 	}
-	for k, entry := range p.cache {
-		if !now.Before(entry.expires) {
+	for k, existing := range p.cache {
+		if !now.Before(existing.expires) {
 			delete(p.cache, k)
 		}
 	}
 	if len(p.cache) >= piCacheEntries {
 		soonest := ""
-		for k, entry := range p.cache {
-			if soonest == "" || entry.expires.Before(p.cache[soonest].expires) {
+		for k, existing := range p.cache {
+			if soonest == "" || existing.expires.Before(p.cache[soonest].expires) {
 				soonest = k
 			}
 		}
 		delete(p.cache, soonest)
 	}
-	p.cache[key] = piCacheEntry{feeds: slices.Clone(feeds), expires: now.Add(lifetime)}
+	entry.expires = now.Add(lifetime)
+	p.cache[key] = entry
 }
 
 // cacheLifetime is how long a response may be reused by this shared,
