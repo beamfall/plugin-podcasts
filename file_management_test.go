@@ -158,47 +158,90 @@ func TestFileManagementConformance(t *testing.T) {
 	})
 }
 
-func TestFileManagementVorbisWritebackRoundTrip(t *testing.T) {
+func TestFileManagementWritebackProbeRoundTrip(t *testing.T) {
 	tw := Bundle().FileManagement.TagWriteback
 	if tw == nil {
 		t.Fatal("TagWriteback is nil")
 	}
 
-	sampleBySource := map[string]string{
-		"rel.episode.title":    "Mystery Serial",
-		"media.show":           "Mystery Serial",
-		"title":                "The Beginning",
-		"media.description":    "Pilot episode show notes.",
-		"media.guid":           "ep-005",
-		"media.date":           "2026-03-14",
-		"media.season":         "2",
-		"media.episode-number": "5",
-	}
-
-	written := make(map[string]string, len(tw.FieldMappings))
-	for _, m := range tw.FieldMappings {
-		if key, ok := m.FormatKeys["vorbis"]; ok {
-			written[key] = sampleBySource[m.Source]
-		}
-	}
-
-	got := MapHydration(written, "episode.ogg")
-	if got.Show != "Mystery Serial" {
-		t.Errorf("Show = %q, want %q", got.Show, "Mystery Serial")
-	}
-	if got.Title != "The Beginning" {
-		t.Errorf("Title = %q, want %q", got.Title, "The Beginning")
-	}
-	if got.Description != "Pilot episode show notes." {
-		t.Errorf("Description = %q, want %q", got.Description, "Pilot episode show notes.")
-	}
-	if got.SeasonNumber != 2 {
-		t.Errorf("SeasonNumber = %d, want 2", got.SeasonNumber)
-	}
-	if got.EpisodeNumber != 5 {
-		t.Errorf("EpisodeNumber = %d, want 5", got.EpisodeNumber)
-	}
-	if got.Published.Format("2006-01-02") != "2026-03-14" {
-		t.Errorf("Published = %q, want %q", got.Published.Format("2006-01-02"), "2026-03-14")
+	// FFmpeg 9.1: 0.1s of anullsrc, tagged separately for feed and local
+	// episodes. keys are the frames/atoms/comments inspected in the files.
+	// Probe fixtures retain only episode metadata from ffprobe -show_entries
+	// format_tags:stream_tags (Vorbis uses stream tags). Keep them independent
+	// of the write keys: e.g. DESCRIPTION comes back as comment in Ogg.
+	for _, tc := range []struct {
+		format, path string
+		keys         map[string]string
+		feed, local  map[string]string
+	}{
+		{
+			format: "id3v2", path: "episode.mp3",
+			keys: map[string]string{
+				"rel.episode.title": "TALB", "media.show": "TXXX:SHOW",
+				"media.season": "TXXX:SEASON", "media.episode-number": "TRCK",
+				"title": "TIT2", "media.date": "TDRL", "media.description": "COMM",
+			},
+			feed: map[string]string{
+				"album": "Feed Serial", "SEASON": "2", "track": "5",
+				"title": "Pilot", "date": "2026-03-14", "comment": "Show notes.",
+			},
+			local: map[string]string{
+				"SHOW": "Local Serial", "SEASON": "2", "track": "5",
+				"title": "Pilot", "date": "2026-03-14", "comment": "Show notes.",
+			},
+		},
+		{
+			format: "mp4", path: "episode.m4a",
+			keys: map[string]string{
+				"rel.episode.title": "©alb", "media.show": "tvsh",
+				"media.season": "tvsn", "media.episode-number": "tves",
+				"title": "©nam", "media.date": "©day", "media.description": "desc",
+			},
+			feed: map[string]string{
+				"album": "Feed Serial", "season_number": "2", "episode_sort": "5",
+				"title": "Pilot", "date": "2026-03-14", "description": "Show notes.",
+			},
+			local: map[string]string{
+				"show": "Local Serial", "season_number": "2", "episode_sort": "5",
+				"title": "Pilot", "date": "2026-03-14", "description": "Show notes.",
+			},
+		},
+		{
+			format: "vorbis", path: "episode.ogg",
+			keys: map[string]string{
+				"rel.episode.title": "ALBUM", "media.show": "SHOW",
+				"media.season": "SEASONNUMBER", "media.episode-number": "EPISODENUMBER",
+				"title": "TITLE", "media.date": "DATE", "media.description": "DESCRIPTION",
+			},
+			feed: map[string]string{
+				"ALBUM": "Feed Serial", "SEASONNUMBER": "2", "EPISODENUMBER": "5",
+				"TITLE": "Pilot", "DATE": "2026-03-14", "comment": "Show notes.",
+			},
+			local: map[string]string{
+				"SHOW": "Local Serial", "SEASONNUMBER": "2", "EPISODENUMBER": "5",
+				"TITLE": "Pilot", "DATE": "2026-03-14", "comment": "Show notes.",
+			},
+		},
+	} {
+		t.Run(tc.format, func(t *testing.T) {
+			writable := make(map[string]string)
+			for _, m := range tw.FieldMappings {
+				if m.Writable {
+					writable[m.Source] = m.FormatKeys[tc.format]
+				}
+			}
+			for source, want := range tc.keys {
+				if got := writable[source]; got != want {
+					t.Errorf("%s write key = %q, want %q", source, got, want)
+				}
+			}
+			for show, tags := range map[string]map[string]string{"Feed Serial": tc.feed, "Local Serial": tc.local} {
+				got := MapHydration(tags, tc.path)
+				if got.Show != show || got.SeasonNumber != 2 || got.EpisodeNumber != 5 ||
+					got.Title != "Pilot" || got.Description != "Show notes." || got.Published.Format(time.DateOnly) != "2026-03-14" {
+					t.Errorf("hydrating %q S02E05 from %v: got %+v", show, tags, got)
+				}
+			}
+		})
 	}
 }
