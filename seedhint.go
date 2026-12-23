@@ -7,13 +7,13 @@ import (
 
 // Seed hints (CORE-2964). Feed clients write the feed an episode came from
 // and the episode's feed GUID into the file: ID3 WFED and TGID, MP4 purl and
-// egid. A host seeding a library from a folder of earlier downloads reads
+// egid; tag writeback stores it as PODCASTID in MP4 and Vorbis. A host seeding a library from a folder of earlier downloads reads
 // them to match each file to its feed entry before any poll. The feed URL may
 // embed private-feed credentials, so a host must never log it.
 
 var (
 	seedFeedURLTags   = []string{"wfed", "purl", "podcast_url"}
-	seedEntryGUIDTags = []string{"tgid", "egid", "episode_guid"}
+	seedEntryGUIDTags = []string{"tgid", "egid", "episode_guid", "podcastid"}
 )
 
 // SeedFeedURLTags lists the tag keys, lowercased, that may carry the feed URL.

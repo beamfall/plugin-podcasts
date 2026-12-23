@@ -164,11 +164,9 @@ func TestFileManagementWritebackProbeRoundTrip(t *testing.T) {
 		t.Fatal("TagWriteback is nil")
 	}
 
-	// FFmpeg 9.1: 0.1s of anullsrc, tagged separately for feed and local
-	// episodes. keys are the frames/atoms/comments inspected in the files.
-	// Probe fixtures retain only episode metadata from ffprobe -show_entries
-	// format_tags:stream_tags (Vorbis uses stream tags). Keep them independent
-	// of the write keys: e.g. DESCRIPTION comes back as comment in Ogg.
+	// Episode metadata as FFmpeg 9.1 ffprobe -show_entries format_tags reports
+	// it for files tagged with Core's writer. keys are what that writer was
+	// given; probed names differ, e.g. DESCRIPTION comes back as comment.
 	for _, tc := range []struct {
 		format, path string
 		keys         map[string]string
@@ -183,11 +181,11 @@ func TestFileManagementWritebackProbeRoundTrip(t *testing.T) {
 			},
 			feed: map[string]string{
 				"album": "Feed Serial", "SEASON": "2", "track": "5",
-				"title": "Pilot", "date": "2026-03-14", "comment": "Show notes.",
+				"title": "Pilot", "date": "2026-03-14", "comment-eng": "Show notes.",
 			},
 			local: map[string]string{
 				"SHOW": "Local Serial", "SEASON": "2", "track": "5",
-				"title": "Pilot", "date": "2026-03-14", "comment": "Show notes.",
+				"title": "Pilot", "date": "2026-03-14", "comment-eng": "Show notes.",
 			},
 		},
 		{
@@ -207,7 +205,7 @@ func TestFileManagementWritebackProbeRoundTrip(t *testing.T) {
 			},
 		},
 		{
-			format: "vorbis", path: "episode.ogg",
+			format: "vorbis", path: "episode.flac",
 			keys: map[string]string{
 				"rel.episode.title": "ALBUM", "media.show": "SHOW",
 				"media.season": "SEASONNUMBER", "media.episode-number": "EPISODENUMBER",

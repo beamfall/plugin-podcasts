@@ -12,6 +12,7 @@ func TestMapSeedHint(t *testing.T) {
 			SeedHint{FeedURL: "https://example.com/feed.xml", EntryGUID: "urn:entry:7"}},
 		{"mp4", map[string]string{"purl": " http://example.com/rss ", "egid": "abc"},
 			SeedHint{FeedURL: "http://example.com/rss", EntryGUID: "abc"}},
+		{"written back", map[string]string{"PODCASTID": "abc"}, SeedHint{EntryGUID: "abc"}},
 		{"id3 wins over mp4", map[string]string{"wfed": "https://a.example/feed", "purl": "https://b.example/feed"},
 			SeedHint{FeedURL: "https://a.example/feed"}},
 		{"not a web url", map[string]string{"wfed": "file:///etc/passwd", "tgid": "g"},

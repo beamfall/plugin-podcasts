@@ -124,7 +124,7 @@ func fileManagementSpec() *sdk.FileManagementSpec {
 					FormatKeys: map[string]string{
 						"id3v2":  "TGID",
 						"vorbis": "PODCASTID",
-						"mp4":    "egid",
+						"mp4":    "----:com.apple.iTunes:PODCASTID",
 					},
 					MultiValue: "first",
 					Writable:   true,
