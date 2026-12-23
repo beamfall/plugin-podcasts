@@ -264,3 +264,144 @@ func TestParseOPMLRejectsEmbeddedCredentials(t *testing.T) {
 		t.Fatalf("ParseOPML error echoed secret URL: %v", err)
 	}
 }
+
+func TestExportOPMLRoundTripsNestedSubscriptions(t *testing.T) {
+	doc := Document{
+		Title: "Exported subscriptions",
+		Outlines: []Outline{
+			{
+				Text: "Fiction",
+				Children: []Outline{
+					{
+						Text:    "Signal Path",
+						Title:   "Signal Path",
+						XMLURL:  "https://feeds.example.test/signal.xml",
+						HTMLURL: "https://example.test/signal",
+					},
+				},
+			},
+			{
+				Title:  "Only Title",
+				XMLURL: "https://feeds.example.test/only-title.xml",
+			},
+		},
+	}
+
+	data, err := ExportOPML(doc)
+	if err != nil {
+		t.Fatalf("ExportOPML returned error: %v", err)
+	}
+	if !strings.HasPrefix(string(data), "<?xml version=\"1.0\" encoding=\"UTF-8\"?>") {
+		t.Fatalf("ExportOPML missing XML header: %s", data)
+	}
+
+	got, err := ParseOPML(bytes.NewReader(data))
+	if err != nil {
+		t.Fatalf("ParseOPML round-trip returned error: %v", err)
+	}
+	if got.Title != doc.Title {
+		t.Fatalf("round-trip title = %q, want %q", got.Title, doc.Title)
+	}
+	if len(got.Outlines) != 2 {
+		t.Fatalf("round-trip outlines = %d, want 2", len(got.Outlines))
+	}
+	if got.Outlines[0].Text != "Fiction" || len(got.Outlines[0].Children) != 1 {
+		t.Fatalf("unexpected folder outline: %+v", got.Outlines[0])
+	}
+	child := got.Outlines[0].Children[0]
+	if child.Text != "Signal Path" || child.XMLURL != "https://feeds.example.test/signal.xml" || child.HTMLURL != "https://example.test/signal" {
+		t.Fatalf("unexpected child outline: %+v", child)
+	}
+	if got.Outlines[1].Text != "Only Title" || got.Outlines[1].Title != "Only Title" {
+		t.Fatalf("unexpected normalized outline: %+v", got.Outlines[1])
+	}
+}
+
+func TestExportOPMLXMLEscapingAndDeterminism(t *testing.T) {
+	doc := Document{
+		Title: `Tech & "Code" <Podcasts>`,
+		Outlines: []Outline{
+			{
+				Text:    `A & B <Show>`,
+				Title:   `A & B <Show>`,
+				XMLURL:  `https://feeds.example.test/feed.xml?a=1&b=2`,
+				HTMLURL: `https://example.test/?q="hello"&x=1`,
+			},
+		},
+	}
+
+	first, err := ExportOPML(doc)
+	if err != nil {
+		t.Fatalf("ExportOPML returned error: %v", err)
+	}
+	if !strings.Contains(string(first), "&amp;") || !strings.Contains(string(first), "&lt;") {
+		t.Fatalf("expected XML-escaped output, got: %s", first)
+	}
+
+	for i := 0; i < 5; i++ {
+		again, err := ExportOPML(doc)
+		if err != nil {
+			t.Fatalf("ExportOPML(%d) returned error: %v", i, err)
+		}
+		if !bytes.Equal(first, again) {
+			t.Fatalf("ExportOPML not deterministic on run %d:\nfirst:\n%s\nagain:\n%s", i, first, again)
+		}
+	}
+
+	got, err := ParseOPML(bytes.NewReader(first))
+	if err != nil {
+		t.Fatalf("ParseOPML returned error: %v", err)
+	}
+	if got.Title != doc.Title {
+		t.Fatalf("round-trip title = %q, want %q", got.Title, doc.Title)
+	}
+	if got.Outlines[0].Text != doc.Outlines[0].Text || got.Outlines[0].XMLURL != doc.Outlines[0].XMLURL || got.Outlines[0].HTMLURL != doc.Outlines[0].HTMLURL {
+		t.Fatalf("round-trip outline = %+v, want %+v", got.Outlines[0], doc.Outlines[0])
+	}
+}
+
+func TestExportOPMLRejectsUnsafeFeedURLWithoutEchoing(t *testing.T) {
+	cases := []struct {
+		name   string
+		secret string
+		doc    Document
+	}{
+		{
+			name:   "embedded credentials",
+			secret: "user:secret-token@example.test",
+			doc: Document{
+				Title: "Secret",
+				Outlines: []Outline{
+					{Text: "Private", XMLURL: "https://user:secret-token@example.test/private.xml"},
+				},
+			},
+		},
+		{
+			name:   "nested javascript scheme",
+			secret: "javascript:alert",
+			doc: Document{
+				Title: "Nested",
+				Outlines: []Outline{
+					{
+						Text: "Folder",
+						Children: []Outline{
+							{Text: "Bad", XMLURL: "javascript:alert(1)"},
+						},
+					},
+				},
+			},
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			_, err := ExportOPML(tc.doc)
+			if err == nil {
+				t.Fatal("ExportOPML succeeded, want error")
+			}
+			if strings.Contains(err.Error(), tc.secret) {
+				t.Fatalf("ExportOPML error echoed secret URL: %v", err)
+			}
+		})
+	}
+}

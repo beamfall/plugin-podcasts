@@ -29,8 +29,15 @@ import (
 	"time"
 )
 
-// searchByTermPath is the Podcast Index API v1 byterm search endpoint.
-const searchByTermPath = "https://api.podcastindex.org/api/1.0/search/byterm?q="
+const (
+	podcastIndexBaseURL = "https://api.podcastindex.org/api/1.0"
+	// searchByTermPath is the Podcast Index API v1 byterm search endpoint.
+	searchByTermPath = podcastIndexBaseURL + "/search/byterm?q="
+	// trendingPath is the Podcast Index API v1 trending podcasts endpoint.
+	trendingPath = podcastIndexBaseURL + "/podcasts/trending"
+	// categoriesListPath is the Podcast Index API v1 categories list endpoint.
+	categoriesListPath = podcastIndexBaseURL + "/categories/list"
+)
 
 // verifyTerm is the fixed query of the credential check: one signed byterm
 // call for one result proves the key and secret without a real search.
@@ -66,13 +73,31 @@ type Feed struct {
 	Description string
 }
 
+// Category is one Podcast Index directory category from /categories/list.
+type Category struct {
+	ID   int
+	Name string
+}
+
+// TrendingOptions filters the Podcast Index /podcasts/trending query.
+// Zero values omit the corresponding query parameter.
+type TrendingOptions struct {
+	Max    int
+	Lang   string
+	Cat    string
+	NotCat string
+	Since  int64
+}
+
 // Client searches the Podcast Index directory with signed-auth requests.
 type Client struct {
-	key    string
-	secret string
-	doer   Doer
-	base   string
-	policy *piPolicy
+	key            string
+	secret         string
+	doer           Doer
+	base           string
+	trendingBase   string
+	categoriesBase string
+	policy         *piPolicy
 }
 
 // NewClient builds a Podcast Index search client. key/secret are the operator's
@@ -83,11 +108,13 @@ type Client struct {
 // budget and response cache (podindex_terms.go).
 func NewClient(key, secret string, doer Doer) *Client {
 	return &Client{
-		key:    strings.TrimSpace(key),
-		secret: strings.TrimSpace(secret),
-		doer:   doer,
-		base:   searchByTermPath,
-		policy: processPolicy,
+		key:            strings.TrimSpace(key),
+		secret:         strings.TrimSpace(secret),
+		doer:           doer,
+		base:           searchByTermPath,
+		trendingBase:   trendingPath,
+		categoriesBase: categoriesListPath,
+		policy:         processPolicy,
 	}
 }
 
@@ -146,6 +173,80 @@ func (c *Client) Search(ctx context.Context, query string) ([]Feed, error) {
 	return feeds, nil
 }
 
+// Trending queries the /podcasts/trending endpoint and returns the matching
+// feeds, following the same signed-auth, SSRF, request-budget, and response
+// cache discipline as Search.
+func (c *Client) Trending(ctx context.Context, opts TrendingOptions) ([]Feed, error) {
+	if !c.HasCredentials() {
+		return nil, ErrMissingCredentials
+	}
+	reqURL := buildTrendingURL(c.trendingBase, opts)
+	if feeds, ok := c.policy.cached(reqURL); ok {
+		return feeds, nil
+	}
+	resp, err := c.policy.fetch(ctx, c.doer, reqURL, func(now time.Time) map[string]string {
+		return signedHeaders(c.key, c.secret, now.UTC())
+	})
+	if err != nil {
+		return nil, err
+	}
+	feeds, err := parseFeeds(resp.Body)
+	if err != nil {
+		return nil, err
+	}
+	c.policy.store(reqURL, feeds, resp.Header)
+	return feeds, nil
+}
+
+func buildTrendingURL(base string, opts TrendingOptions) string {
+	params := url.Values{}
+	if opts.Max > 0 {
+		params.Set("max", strconv.Itoa(opts.Max))
+	}
+	if lang := strings.TrimSpace(opts.Lang); lang != "" {
+		params.Set("lang", lang)
+	}
+	if cat := strings.TrimSpace(opts.Cat); cat != "" {
+		params.Set("cat", cat)
+	}
+	if notCat := strings.TrimSpace(opts.NotCat); notCat != "" {
+		params.Set("notcat", notCat)
+	}
+	if opts.Since > 0 {
+		params.Set("since", strconv.FormatInt(opts.Since, 10))
+	}
+	encoded := params.Encode()
+	if encoded == "" {
+		return base
+	}
+	return base + "?" + encoded
+}
+
+// Categories queries the /categories/list endpoint and returns the directory
+// categories, following the same signed-auth, SSRF, request-budget, and
+// response cache discipline as Search.
+func (c *Client) Categories(ctx context.Context) ([]Category, error) {
+	if !c.HasCredentials() {
+		return nil, ErrMissingCredentials
+	}
+	reqURL := c.categoriesBase
+	if categories, ok := c.policy.cachedCategories(reqURL); ok {
+		return categories, nil
+	}
+	resp, err := c.policy.fetch(ctx, c.doer, reqURL, func(now time.Time) map[string]string {
+		return signedHeaders(c.key, c.secret, now.UTC())
+	})
+	if err != nil {
+		return nil, err
+	}
+	categories, err := parseCategories(resp.Body)
+	if err != nil {
+		return nil, err
+	}
+	c.policy.storeCategories(reqURL, categories, resp.Header)
+	return categories, nil
+}
+
 // Verify makes one signed byterm call for a single result and reports whether
 // Podcast Index accepts the key and secret. It returns ErrMissingCredentials
 // (and sends nothing) without both, ErrCredentialsRejected when the API refuses
@@ -198,7 +299,7 @@ func parseFeeds(data []byte) ([]Feed, error) {
 	if err := json.Unmarshal(data, &parsed); err != nil {
 		return nil, fmt.Errorf("podindex: decoding search response: %w", err)
 	}
-	if status := strings.TrimSpace(string(parsed.Status)); status == "false" || status == `"false"` {
+	if hasStatusFalse(parsed.Status) {
 		return nil, ErrAPIStatusFalse
 	}
 	feeds := make([]Feed, 0, len(parsed.Feeds))
@@ -215,4 +316,38 @@ func parseFeeds(data []byte) ([]Feed, error) {
 		})
 	}
 	return feeds, nil
+}
+
+// parseCategories decodes a /categories/list response into Categories.
+func parseCategories(data []byte) ([]Category, error) {
+	var parsed struct {
+		Status json.RawMessage `json:"status"`
+		Feeds  []struct {
+			ID   int    `json:"id"`
+			Name string `json:"name"`
+		} `json:"feeds"`
+	}
+	if err := json.Unmarshal(data, &parsed); err != nil {
+		return nil, fmt.Errorf("podindex: decoding categories response: %w", err)
+	}
+	if hasStatusFalse(parsed.Status) {
+		return nil, ErrAPIStatusFalse
+	}
+	categories := make([]Category, 0, len(parsed.Feeds))
+	for _, item := range parsed.Feeds {
+		name := strings.TrimSpace(item.Name)
+		if name == "" {
+			continue
+		}
+		categories = append(categories, Category{
+			ID:   item.ID,
+			Name: name,
+		})
+	}
+	return categories, nil
+}
+
+func hasStatusFalse(raw json.RawMessage) bool {
+	status := strings.TrimSpace(string(raw))
+	return status == "false" || status == `"false"`
 }

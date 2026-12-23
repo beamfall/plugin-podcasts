@@ -203,3 +203,231 @@ func TestParseFeedsSkipsUnsafeFeedURLs(t *testing.T) {
 		t.Fatalf("feeds = %+v, want only the single safe feed-bearing hit", feeds)
 	}
 }
+
+type fakeResponseDoer struct {
+	calls      int
+	gotURL     string
+	gotHeaders map[string]string
+	resp       Response
+	err        error
+}
+
+func (f *fakeResponseDoer) FetchDocument(ctx context.Context, rawURL string, headers map[string]string) ([]byte, error) {
+	resp, err := f.FetchResponse(ctx, rawURL, headers)
+	return resp.Body, err
+}
+
+func (f *fakeResponseDoer) FetchResponse(_ context.Context, rawURL string, headers map[string]string) (Response, error) {
+	f.calls++
+	f.gotURL = rawURL
+	f.gotHeaders = headers
+	return f.resp, f.err
+}
+
+func assertSignedHeadersAndNoSecret(t *testing.T, gotHeaders map[string]string, gotURL, secret string) {
+	t.Helper()
+	for _, h := range []string{"X-Auth-Key", "X-Auth-Date", "Authorization"} {
+		if gotHeaders[h] == "" {
+			t.Errorf("request missing signed-auth header %q", h)
+		}
+	}
+	wantSum := sha1.Sum([]byte(gotHeaders["X-Auth-Key"] + secret + gotHeaders["X-Auth-Date"]))
+	if got, want := gotHeaders["Authorization"], hex.EncodeToString(wantSum[:]); got != want {
+		t.Errorf("Authorization = %q, want %q", got, want)
+	}
+	for name, value := range gotHeaders {
+		if value == secret {
+			t.Fatalf("header %q leaked the raw api-secret", name)
+		}
+	}
+	if strings.Contains(gotURL, secret) {
+		t.Fatalf("request URL leaked the raw api-secret: %q", gotURL)
+	}
+}
+
+func TestTrendingParsesResultsAndSignsRequest(t *testing.T) {
+	doer := &fakeDoer{body: []byte(`{
+		"status": "true",
+		"feeds": [
+			{"title": "Hot Show", "url": "https://hot.example/feed.xml", "image": "https://hot.example/art.jpg", "description": "trending"},
+			{"title": "Unsafe", "url": "javascript:alert(1)", "image": "", "description": "bad"}
+		],
+		"count": 2
+	}`)}
+	const key, secret = "trend-key", "s3cr3t-trending"
+	c := NewClient(key, secret, doer)
+
+	feeds, err := c.Trending(context.Background(), TrendingOptions{
+		Max:    10,
+		Lang:   "en",
+		Cat:    "Technology",
+		NotCat: "News",
+		Since:  1700000000,
+	})
+	if err != nil {
+		t.Fatalf("Trending: %v", err)
+	}
+	if len(feeds) != 1 || feeds[0].Title != "Hot Show" || feeds[0].FeedURL != "https://hot.example/feed.xml" {
+		t.Fatalf("feeds = %+v, want only safe Hot Show", feeds)
+	}
+	wantURL := "https://api.podcastindex.org/api/1.0/podcasts/trending?cat=Technology&lang=en&max=10&notcat=News&since=1700000000"
+	if doer.gotURL != wantURL {
+		t.Errorf("request URL = %q, want %q", doer.gotURL, wantURL)
+	}
+	assertSignedHeadersAndNoSecret(t, doer.gotHeaders, doer.gotURL, secret)
+}
+
+func TestTrendingZeroOptionsOmitsQueryString(t *testing.T) {
+	doer := &fakeDoer{body: []byte(`{"status":"true","feeds":[]}`)}
+	c := NewClient("k", "s", doer)
+	if _, err := c.Trending(context.Background(), TrendingOptions{}); err != nil {
+		t.Fatalf("Trending: %v", err)
+	}
+	if want := "https://api.podcastindex.org/api/1.0/podcasts/trending"; doer.gotURL != want {
+		t.Errorf("request URL = %q, want %q", doer.gotURL, want)
+	}
+}
+
+func TestTrendingMissingCredentials(t *testing.T) {
+	doer := &fakeDoer{body: []byte(`{"feeds":[]}`)}
+	c := NewClient("", "s", doer)
+	if _, err := c.Trending(context.Background(), TrendingOptions{Max: 5}); !errors.Is(err, ErrMissingCredentials) {
+		t.Fatalf("err = %v, want ErrMissingCredentials", err)
+	}
+	if doer.calls != 0 {
+		t.Errorf("made %d calls, want 0 without credentials", doer.calls)
+	}
+}
+
+func TestTrendingStatusFalseAndFetchError(t *testing.T) {
+	c := NewClient("k", "s", &fakeDoer{body: []byte(`{"status":"false","feeds":[]}`)})
+	if _, err := c.Trending(context.Background(), TrendingOptions{}); !errors.Is(err, ErrAPIStatusFalse) {
+		t.Fatalf("err = %v, want ErrAPIStatusFalse", err)
+	}
+
+	wantErr := errors.New("ssrf: private range blocked")
+	c2 := NewClient("k", "s", &fakeDoer{err: wantErr})
+	if _, err := c2.Trending(context.Background(), TrendingOptions{}); !errors.Is(err, wantErr) {
+		t.Fatalf("err = %v, want %v", err, wantErr)
+	}
+}
+
+func TestTrendingRespectsCacheAndBudget(t *testing.T) {
+	now := time.Unix(1700000000, 0).UTC()
+	policy := newPIPolicy(func() time.Time { return now }, func(context.Context, time.Duration) error { return nil }, func(time.Duration) time.Duration { return 0 })
+	doer := &fakeResponseDoer{
+		resp: Response{
+			StatusCode: statusOK,
+			Header:     map[string][]string{"Cache-Control": {"max-age=60"}},
+			Body:       []byte(`{"status":"true","feeds":[{"title":"T","url":"https://t.example/feed.xml"}]}`),
+		},
+	}
+	c := NewClient("k", "s", doer)
+	c.policy = policy
+
+	for i := 0; i < 2; i++ {
+		feeds, err := c.Trending(context.Background(), TrendingOptions{Max: 1})
+		if err != nil {
+			t.Fatalf("Trending(%d): %v", i, err)
+		}
+		if len(feeds) != 1 {
+			t.Fatalf("Trending(%d) len = %d, want 1", i, len(feeds))
+		}
+	}
+	if doer.calls != 1 {
+		t.Errorf("doer.calls = %d, want 1 (second call should hit cache)", doer.calls)
+	}
+
+	// Exhaust remaining budget with distinct queries.
+	for i := 2; i <= piBudgetPerWindow; i++ {
+		if _, err := c.Trending(context.Background(), TrendingOptions{Max: i}); err != nil {
+			t.Fatalf("Trending(max=%d): %v", i, err)
+		}
+	}
+	if _, err := c.Trending(context.Background(), TrendingOptions{Max: 999}); !errors.Is(err, ErrRateLimited) {
+		t.Fatalf("err = %v, want ErrRateLimited", err)
+	}
+}
+
+func TestCategoriesParsesResultsAndSignsRequest(t *testing.T) {
+	doer := &fakeDoer{body: []byte(`{
+		"status": "true",
+		"feeds": [
+			{"id": 1, "name": "Arts"},
+			{"id": 2, "name": "  "},
+			{"id": 9, "name": "Technology"}
+		],
+		"count": 3
+	}`)}
+	const key, secret = "cat-key", "s3cr3t-categories"
+	c := NewClient(key, secret, doer)
+
+	cats, err := c.Categories(context.Background())
+	if err != nil {
+		t.Fatalf("Categories: %v", err)
+	}
+	if len(cats) != 2 || cats[0] != (Category{ID: 1, Name: "Arts"}) || cats[1] != (Category{ID: 9, Name: "Technology"}) {
+		t.Fatalf("cats = %+v, want [Arts, Technology]", cats)
+	}
+	if want := "https://api.podcastindex.org/api/1.0/categories/list"; doer.gotURL != want {
+		t.Errorf("request URL = %q, want %q", doer.gotURL, want)
+	}
+	assertSignedHeadersAndNoSecret(t, doer.gotHeaders, doer.gotURL, secret)
+}
+
+func TestCategoriesMissingCredentialsStatusFalseAndFetchError(t *testing.T) {
+	doer := &fakeDoer{body: []byte(`{"feeds":[]}`)}
+	c := NewClient("k", "", doer)
+	if _, err := c.Categories(context.Background()); !errors.Is(err, ErrMissingCredentials) {
+		t.Fatalf("err = %v, want ErrMissingCredentials", err)
+	}
+	if doer.calls != 0 {
+		t.Errorf("made %d calls, want 0 without credentials", doer.calls)
+	}
+
+	c2 := NewClient("k", "s", &fakeDoer{body: []byte(`{"status":false,"feeds":[]}`)})
+	if _, err := c2.Categories(context.Background()); !errors.Is(err, ErrAPIStatusFalse) {
+		t.Fatalf("err = %v, want ErrAPIStatusFalse", err)
+	}
+
+	wantErr := errors.New("ssrf: host blocked")
+	c3 := NewClient("k", "s", &fakeDoer{err: wantErr})
+	if _, err := c3.Categories(context.Background()); !errors.Is(err, wantErr) {
+		t.Fatalf("err = %v, want %v", err, wantErr)
+	}
+}
+
+func TestCategoriesRespectsCacheAndBudget(t *testing.T) {
+	now := time.Unix(1700000000, 0).UTC()
+	policy := newPIPolicy(func() time.Time { return now }, func(context.Context, time.Duration) error { return nil }, func(time.Duration) time.Duration { return 0 })
+	doer := &fakeResponseDoer{
+		resp: Response{
+			StatusCode: statusOK,
+			Header:     map[string][]string{"Cache-Control": {"max-age=60"}},
+			Body:       []byte(`{"status":"true","feeds":[{"id":1,"name":"Arts"}]}`),
+		},
+	}
+	c := NewClient("k", "s", doer)
+	c.policy = policy
+
+	for i := 0; i < 2; i++ {
+		cats, err := c.Categories(context.Background())
+		if err != nil {
+			t.Fatalf("Categories(%d): %v", i, err)
+		}
+		if len(cats) != 1 || cats[0].Name != "Arts" {
+			t.Fatalf("Categories(%d) = %+v, want [Arts]", i, cats)
+		}
+	}
+	if doer.calls != 1 {
+		t.Errorf("doer.calls = %d, want 1 (second call should hit cache)", doer.calls)
+	}
+
+	now = now.Add(61 * time.Second)
+	for i := 0; i < piBudgetPerWindow; i++ {
+		policy.admit()
+	}
+	if _, err := c.Categories(context.Background()); !errors.Is(err, ErrRateLimited) {
+		t.Fatalf("err = %v, want ErrRateLimited", err)
+	}
+}

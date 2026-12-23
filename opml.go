@@ -278,6 +278,34 @@ func WriteOPML(w io.Writer, doc Document) error {
 	return enc.Flush()
 }
 
+// ExportOPML serializes a subscription tree as a deterministic, XML-escaped
+// OPML 2.0 document that round-trips through ParseOPML. Any unsafe feed URL
+// is rejected without echoing the URL in the returned error.
+func ExportOPML(doc Document) ([]byte, error) {
+	if err := validateExportOutlines(doc.Outlines); err != nil {
+		return nil, err
+	}
+	var buf bytes.Buffer
+	if err := WriteOPML(&buf, doc); err != nil {
+		return nil, err
+	}
+	return buf.Bytes(), nil
+}
+
+func validateExportOutlines(outlines []Outline) error {
+	for _, outline := range outlines {
+		if strings.TrimSpace(outline.XMLURL) != "" {
+			if _, err := readSafeFeedURL(outline.XMLURL); err != nil {
+				return err
+			}
+		}
+		if err := validateExportOutlines(outline.Children); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 func toOPMLOutline(in Outline) opmlOutline {
 	out := opmlOutline{
 		Text:    strings.TrimSpace(in.Text),
