@@ -13,7 +13,6 @@ import (
 	"math"
 	"math/rand/v2"
 	"slices"
-	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -247,10 +246,7 @@ func retryAfter(header map[string][]string, now time.Time) (time.Duration, bool)
 	if raw == "" {
 		return 0, false
 	}
-	if secs, err := strconv.ParseInt(raw, 10, 64); err == nil {
-		if secs < 0 {
-			return 0, false
-		}
+	if secs := parseSeconds(raw); secs >= 0 {
 		return time.Duration(min(secs, piMaxHoldAndCacheSeconds)) * time.Second, true
 	}
 	if at, err := parseHTTPDate(raw); err == nil {
@@ -340,7 +336,10 @@ func cacheLifetime(header map[string][]string, now time.Time) time.Duration {
 	maxAge, sMaxAge := int64(-1), int64(-1)
 	for _, directive := range strings.Split(strings.Join(headerValues(header, "Cache-Control"), ","), ",") {
 		name, value, _ := strings.Cut(strings.TrimSpace(directive), "=")
-		value = strings.Trim(strings.TrimSpace(value), `"`)
+		value = strings.TrimSpace(value)
+		if len(value) >= 2 && value[0] == '"' && value[len(value)-1] == '"' {
+			value = value[1 : len(value)-1]
+		}
 		switch strings.ToLower(strings.TrimSpace(name)) {
 		case "no-store", "no-cache", "private":
 			return 0
@@ -378,7 +377,10 @@ func cacheLifetime(header map[string][]string, now time.Time) time.Duration {
 		base = date
 	}
 	const maxDurationSecs = math.MaxInt64 / int64(time.Second)
-	age := time.Duration(min(ageSecs, maxDurationSecs)) * time.Second
+	if ageSecs > maxDurationSecs {
+		return 0
+	}
+	age := time.Duration(ageSecs) * time.Second
 	lifetime := expires.Sub(base)
 	if lifetime <= age {
 		return 0
@@ -386,11 +388,24 @@ func cacheLifetime(header map[string][]string, now time.Time) time.Duration {
 	return min(lifetime-age, piMaxHoldAndCache)
 }
 
-// parseSeconds reads a non-negative delta-seconds value, or -1.
+// parseSeconds saturates decimal delta-seconds at MaxInt64 before Age
+// subtraction. Keep checking digits after overflow; malformed input returns -1.
 func parseSeconds(raw string) int64 {
-	n, err := strconv.ParseInt(strings.TrimSpace(raw), 10, 64)
-	if err != nil || n < 0 {
+	raw = strings.TrimSpace(raw)
+	if raw == "" {
 		return -1
+	}
+	var n int64
+	for _, c := range raw {
+		if c < '0' || c > '9' {
+			return -1
+		}
+		digit := int64(c - '0')
+		if n > (math.MaxInt64-digit)/10 {
+			n = math.MaxInt64
+		} else {
+			n = n*10 + digit
+		}
 	}
 	return n
 }
