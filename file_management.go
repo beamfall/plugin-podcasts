@@ -71,6 +71,15 @@ func fileManagementSpec() *sdk.FileManagementSpec {
 			EmbedArtworkSlot: "poster",
 			FieldMappings: []sdk.TagFieldMappingSpec{
 				{
+					// Hydration reads the album first, so a corrected local
+					// show replaces it too. Listed first: a feed-backed
+					// episode's container title below wins the same tag.
+					Source:     "media.show",
+					FormatKeys: map[string]string{"id3v2": "TALB", "vorbis": "ALBUM", "mp4": "©alb"},
+					MultiValue: "first",
+					Writable:   true,
+				},
+				{
 					// Feed-backed episodes carry their show name on the
 					// container relation (rel.episode.title); map it to the
 					// canonical album tag so players group episodes by show.
@@ -109,12 +118,13 @@ func fileManagementSpec() *sdk.FileManagementSpec {
 				},
 				{
 					// Episode show notes (media.description; built-in summary
-					// is not a filetemplate token yet).
+					// is not a filetemplate token yet), in the long-form tags
+					// hydration prefers over older short descriptions.
 					Source: "media.description",
 					FormatKeys: map[string]string{
-						"id3v2":  "COMM",
-						"vorbis": "DESCRIPTION",
-						"mp4":    "desc",
+						"id3v2":  "TDES",
+						"vorbis": "SYNOPSIS",
+						"mp4":    "ldes",
 					},
 					MultiValue: "first",
 					Writable:   true,

@@ -166,7 +166,7 @@ func TestFileManagementWritebackProbeRoundTrip(t *testing.T) {
 
 	// Episode metadata as FFmpeg 9.1 ffprobe -show_entries format_tags reports
 	// it for files tagged with Core's writer. keys are what that writer was
-	// given; probed names differ, e.g. DESCRIPTION comes back as comment.
+	// given; probed names differ, e.g. ldes comes back as synopsis.
 	for _, tc := range []struct {
 		format, path string
 		keys         map[string]string
@@ -177,15 +177,15 @@ func TestFileManagementWritebackProbeRoundTrip(t *testing.T) {
 			keys: map[string]string{
 				"rel.episode.title": "TALB", "media.show": "TXXX:SHOW",
 				"media.season": "TXXX:SEASON", "media.episode-number": "TRCK",
-				"title": "TIT2", "media.date": "TDRL", "media.description": "COMM",
+				"title": "TIT2", "media.date": "TDRL", "media.description": "TDES",
 			},
 			feed: map[string]string{
 				"album": "Feed Serial", "SEASON": "2", "track": "5",
-				"title": "Pilot", "date": "2026-03-14", "comment-eng": "Show notes.",
+				"title": "Pilot", "date": "2026-03-14", "TDES": "Show notes.",
 			},
 			local: map[string]string{
 				"SHOW": "Local Serial", "SEASON": "2", "track": "5",
-				"title": "Pilot", "date": "2026-03-14", "comment-eng": "Show notes.",
+				"title": "Pilot", "date": "2026-03-14", "TDES": "Show notes.",
 			},
 		},
 		{
@@ -193,15 +193,15 @@ func TestFileManagementWritebackProbeRoundTrip(t *testing.T) {
 			keys: map[string]string{
 				"rel.episode.title": "©alb", "media.show": "tvsh",
 				"media.season": "tvsn", "media.episode-number": "tves",
-				"title": "©nam", "media.date": "©day", "media.description": "desc",
+				"title": "©nam", "media.date": "©day", "media.description": "ldes",
 			},
 			feed: map[string]string{
 				"album": "Feed Serial", "season_number": "2", "episode_sort": "5",
-				"title": "Pilot", "date": "2026-03-14", "description": "Show notes.",
+				"title": "Pilot", "date": "2026-03-14", "synopsis": "Show notes.",
 			},
 			local: map[string]string{
 				"show": "Local Serial", "season_number": "2", "episode_sort": "5",
-				"title": "Pilot", "date": "2026-03-14", "description": "Show notes.",
+				"title": "Pilot", "date": "2026-03-14", "synopsis": "Show notes.",
 			},
 		},
 		{
@@ -209,15 +209,15 @@ func TestFileManagementWritebackProbeRoundTrip(t *testing.T) {
 			keys: map[string]string{
 				"rel.episode.title": "ALBUM", "media.show": "SHOW",
 				"media.season": "SEASONNUMBER", "media.episode-number": "EPISODENUMBER",
-				"title": "TITLE", "media.date": "DATE", "media.description": "DESCRIPTION",
+				"title": "TITLE", "media.date": "DATE", "media.description": "SYNOPSIS",
 			},
 			feed: map[string]string{
 				"ALBUM": "Feed Serial", "SEASONNUMBER": "2", "EPISODENUMBER": "5",
-				"TITLE": "Pilot", "DATE": "2026-03-14", "comment": "Show notes.",
+				"TITLE": "Pilot", "DATE": "2026-03-14", "SYNOPSIS": "Show notes.",
 			},
 			local: map[string]string{
 				"SHOW": "Local Serial", "SEASONNUMBER": "2", "EPISODENUMBER": "5",
-				"TITLE": "Pilot", "DATE": "2026-03-14", "comment": "Show notes.",
+				"TITLE": "Pilot", "DATE": "2026-03-14", "SYNOPSIS": "Show notes.",
 			},
 		},
 	} {

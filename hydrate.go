@@ -90,7 +90,7 @@ func MapHydration(tags map[string]string, path string) Hydration {
 	// The long form first: MP4 files carry a truncated "description" beside
 	// the full "synopsis". A free-form comment is the last resort.
 	h.setText(&h.Description, sourceDescription, cleanDescription(firstTagValue(lookup,
-		"synopsis", "longdesc", "ldes", "description", "podcastdesc", "tdes", "summary", "subtitle", "tit3", "comment", "comment-eng")), HydrationSourceTag)
+		"synopsis", "longdesc", "ldes", "description", "podcastdesc", "tdes", "summary", "subtitle", "tit3", "comment")), HydrationSourceTag)
 	if date, year := parsePublished(firstTagValue(lookup, "date", "tdrl", "release_date", "releasedate", "originaldate", "year")); year != 0 {
 		h.Published, h.PublishedYear = date, year
 		h.Sources[sourceDate] = HydrationSourceTag
