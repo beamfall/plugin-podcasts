@@ -1,6 +1,7 @@
 package podcasts
 
 import (
+	"slices"
 	"strconv"
 	"testing"
 	"time"
@@ -232,6 +233,11 @@ func TestFileManagementWritebackProbeRoundTrip(t *testing.T) {
 				if got := writable[source]; got != want {
 					t.Errorf("%s write key = %q, want %q", source, got, want)
 				}
+			}
+			if tc.format == "id3v2" && !slices.ContainsFunc(tw.FieldMappings, func(m sdk.TagFieldMappingSpec) bool {
+				return m.Writable && m.Source == "media.description" && m.FormatKeys["id3v2"] == "TXXX:synopsis"
+			}) {
+				t.Error("description is not also written to TXXX:synopsis")
 			}
 			for show, tags := range map[string]map[string]string{"Feed Serial": tc.feed, "Local Serial": tc.local} {
 				got := MapHydration(tags, tc.path)
