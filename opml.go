@@ -4,9 +4,11 @@ import (
 	"bytes"
 	"encoding/xml"
 	"errors"
+	"fmt"
 	"io"
 	"net/url"
 	"strings"
+	"unicode/utf8"
 )
 
 // maxOPMLBytes caps the input read before XML decoding to prevent
@@ -178,9 +180,52 @@ func ParseOPML(r io.Reader) (Document, error) {
 	return doc, nil
 }
 
+// newOPMLDecoder reads UTF-8 and the single-byte encodings older podcast apps
+// declare in their exports.
+func newOPMLDecoder(r io.Reader) *xml.Decoder {
+	decoder := xml.NewDecoder(r)
+	decoder.CharsetReader = opmlCharsetReader
+	return decoder
+}
+
+func opmlCharsetReader(charset string, input io.Reader) (io.Reader, error) {
+	switch strings.ToLower(strings.TrimSpace(charset)) {
+	case "iso-8859-1", "iso8859-1", "latin1", "latin-1", "us-ascii", "ascii":
+		return &latin1Reader{r: input}, nil
+	}
+	return nil, fmt.Errorf("podcasts: unsupported OPML encoding %q", charset)
+}
+
+// latin1Reader decodes ISO-8859-1, a superset of US-ASCII, to UTF-8.
+type latin1Reader struct {
+	r       io.Reader
+	in      [2048]byte
+	decoded []byte
+}
+
+func (l *latin1Reader) Read(p []byte) (int, error) {
+	if len(p) == 0 {
+		return 0, nil
+	}
+	if len(l.decoded) == 0 {
+		n, err := l.r.Read(l.in[:])
+		if n == 0 {
+			return 0, err
+		}
+		// The XML decoder's buffered reader never returns an error with data.
+		l.decoded = l.decoded[:0]
+		for _, b := range l.in[:n] {
+			l.decoded = utf8.AppendRune(l.decoded, rune(b))
+		}
+	}
+	n := copy(p, l.decoded)
+	l.decoded = l.decoded[n:]
+	return n, nil
+}
+
 func decodeOPMLDocument(r io.Reader) (opmlDocument, error) {
 	limited := &io.LimitedReader{R: r, N: maxOPMLBytes + 1}
-	decoder := xml.NewDecoder(limited)
+	decoder := newOPMLDecoder(limited)
 	var raw opmlDocument
 	err := decoder.Decode(&raw)
 	if limited.N == 0 {
