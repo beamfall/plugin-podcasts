@@ -395,7 +395,7 @@ func streamOPMLFile(
 		return ErrOPMLTooLarge
 	}
 	limited := &io.LimitedReader{R: f, N: maxOPMLBytes + 1}
-	decoder := xml.NewDecoder(limited)
+	decoder := newOPMLDecoder(limited)
 	depth, bodyDepth, outlineCount := 0, 0, 0
 	rootSeen := false
 	feedStack := []string{}

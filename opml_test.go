@@ -500,3 +500,60 @@ func TestExportOPMLEnforcesParseLimits(t *testing.T) {
 		}
 	})
 }
+
+func TestOPMLParsersReadUSASCII(t *testing.T) {
+	document := `<?xml version="1.0" encoding="US-ASCII"?>` +
+		`<opml version="2.0"><body><outline type="rss" text="Plain" xmlUrl="https://feeds.example/a"/></body></opml>`
+	doc, err := ParseOPML(strings.NewReader(document))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(doc.Outlines) != 1 || doc.Outlines[0].Title != "Plain" {
+		t.Fatalf("ParseOPML outlines = %+v", doc.Outlines)
+	}
+	path := filepath.Join(t.TempDir(), "feeds.opml")
+	if err := os.WriteFile(path, []byte(document), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	items, err := collectPodcastStream(NewOPMLSource(path))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(items) != 1 || items[0].Subscription.Title != "Plain" {
+		t.Fatalf("Stream items = %+v", items)
+	}
+}
+
+func TestOPMLParsersReadLatin1(t *testing.T) {
+	// Long enough that decoding spans several reads.
+	title := strings.Repeat("Caf\xe9 ", 1000) + "end"
+	want := strings.Repeat("Café ", 1000) + "end"
+	document := func(encoding string) string {
+		return `<?xml version="1.0" encoding="` + encoding + `"?>` +
+			`<opml version="2.0"><body><outline type="rss" text="` + title + `" xmlUrl="https://feeds.example/a"/></body></opml>`
+	}
+	for _, encoding := range []string{"ISO-8859-1", "latin1"} {
+		doc, err := ParseOPML(strings.NewReader(document(encoding)))
+		if err != nil {
+			t.Fatalf("ParseOPML(%s): %v", encoding, err)
+		}
+		if len(doc.Outlines) != 1 || doc.Outlines[0].Title != want {
+			t.Fatalf("ParseOPML(%s) did not decode the title", encoding)
+		}
+
+		path := filepath.Join(t.TempDir(), "feeds.opml")
+		if err := os.WriteFile(path, []byte(document(encoding)), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		items, err := collectPodcastStream(NewOPMLSource(path))
+		if err != nil {
+			t.Fatalf("Stream(%s): %v", encoding, err)
+		}
+		if len(items) != 1 || items[0].Subscription.Title != want {
+			t.Fatalf("Stream(%s) did not decode the title", encoding)
+		}
+	}
+	if _, err := ParseOPML(strings.NewReader(document("UTF-16"))); err == nil {
+		t.Fatal("ParseOPML accepted an unsupported encoding")
+	}
+}
