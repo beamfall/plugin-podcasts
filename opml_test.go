@@ -501,6 +501,29 @@ func TestExportOPMLEnforcesParseLimits(t *testing.T) {
 	})
 }
 
+func TestOPMLParsersReadUSASCII(t *testing.T) {
+	document := `<?xml version="1.0" encoding="US-ASCII"?>` +
+		`<opml version="2.0"><body><outline type="rss" text="Plain" xmlUrl="https://feeds.example/a"/></body></opml>`
+	doc, err := ParseOPML(strings.NewReader(document))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(doc.Outlines) != 1 || doc.Outlines[0].Title != "Plain" {
+		t.Fatalf("ParseOPML outlines = %+v", doc.Outlines)
+	}
+	path := filepath.Join(t.TempDir(), "feeds.opml")
+	if err := os.WriteFile(path, []byte(document), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	items, err := collectPodcastStream(NewOPMLSource(path))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(items) != 1 || items[0].Subscription.Title != "Plain" {
+		t.Fatalf("Stream items = %+v", items)
+	}
+}
+
 func TestOPMLParsersReadLatin1(t *testing.T) {
 	// Long enough that decoding spans several reads.
 	title := strings.Repeat("Caf\xe9 ", 1000) + "end"
