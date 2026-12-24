@@ -204,6 +204,27 @@ func TestParseFeedsSkipsUnsafeFeedURLs(t *testing.T) {
 	}
 }
 
+func TestParseFeedsDropsUnsafeArtworkKeepsFeed(t *testing.T) {
+	body := `{"status":"true","feeds":[
+		{"title":"Bad Art","url":"https://ok.example/feed.xml","image":"javascript:alert(1)"},
+		{"title":"Cred Art","url":"https://ok.example/feed2.xml","image":"https://user:pass@cdn.example/art.png"},
+		{"title":"Good Art","url":"https://ok.example/feed3.xml","image":"https://cdn.example/art.png"}
+	]}`
+	feeds, err := parseFeeds([]byte(body))
+	if err != nil {
+		t.Fatalf("parseFeeds: %v", err)
+	}
+	if len(feeds) != 3 {
+		t.Fatalf("feeds count = %d, want 3", len(feeds))
+	}
+	if feeds[0].ArtworkURL != "" || feeds[1].ArtworkURL != "" {
+		t.Fatalf("unsafe artwork was kept: %+v", feeds[:2])
+	}
+	if feeds[2].ArtworkURL != "https://cdn.example/art.png" {
+		t.Fatalf("valid artwork = %q, want https://cdn.example/art.png", feeds[2].ArtworkURL)
+	}
+}
+
 type fakeResponseDoer struct {
 	calls      int
 	gotURL     string
@@ -425,7 +446,9 @@ func TestCategoriesRespectsCacheAndBudget(t *testing.T) {
 
 	now = now.Add(61 * time.Second)
 	for i := 0; i < piBudgetPerWindow; i++ {
-		policy.admit()
+		if _, err := policy.admit(); err != nil {
+			t.Fatalf("admit %d: %v", i, err)
+		}
 	}
 	if _, err := c.Categories(context.Background()); !errors.Is(err, ErrRateLimited) {
 		t.Fatalf("err = %v, want ErrRateLimited", err)

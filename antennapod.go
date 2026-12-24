@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"log/slog"
 	"strings"
 )
 
@@ -57,40 +58,17 @@ func ReadAntennaPodState(ctx context.Context, db rowQuerier) ([]ItemState, error
 
 	var states []ItemState
 	for rows.Next() {
-		var feedURL string
-		var guid string
-		var read int64
-		var position int64
-		var duration int64
+		var feedURL, guid sql.NullString
+		var read, position, duration sql.NullInt64
 		if err := rows.Scan(&feedURL, &guid, &read, &position, &duration); err != nil {
 			return nil, fmt.Errorf("%w: %w", ErrAntennaPodScanFailed, err)
 		}
-		parsedFeedURL, err := readSafeFeedURL(feedURL)
+		state, skip, err := antennaPodItemState(feedURL, guid, read, position, duration)
 		if err != nil {
-			return nil, fmt.Errorf("%w: %w", ErrAntennaPodInvalidRow, err)
+			return nil, err
 		}
-		if parsedFeedURL == "" {
-			return nil, fmt.Errorf("%w: empty feed URL", ErrAntennaPodInvalidRow)
-		}
-		// Trim the guid so it matches the Overcast path's GUID handling
-		// (collectState, overcast.go) — the two sources feed the same
-		// feed-URL+GUID replay ledger, so a padded guid must not dodge
-		// duplicate detection against the same GUID from the feed itself.
-		guid = strings.TrimSpace(guid)
-		if guid == "" {
-			return nil, fmt.Errorf("%w: empty guid", ErrAntennaPodInvalidRow)
-		}
-		state := ItemState{FeedURL: parsedFeedURL, GUID: guid, Played: read == 1}
-		// A position/duration pair whose ratio falls outside [0, 1] (a corrupt
-		// or truncated row) is treated as absent progress rather than exported
-		// unclamped — the same policy the Overcast path applies to an
-		// out-of-range progress attribute (parseProgressAttr, overcast.go).
-		if duration > 0 {
-			progress := float64(position) / float64(duration)
-			if progress >= 0 && progress <= 1 {
-				state.Progress = progress
-				state.HasProgress = true
-			}
+		if skip {
+			continue
 		}
 		states = append(states, state)
 	}
@@ -98,4 +76,57 @@ func ReadAntennaPodState(ctx context.Context, db rowQuerier) ([]ItemState, error
 		return nil, fmt.Errorf("%w: %w", ErrAntennaPodRowIteration, err)
 	}
 	return states, nil
+}
+
+func antennaPodItemState(
+	feed, identifier sql.NullString,
+	read, position, duration sql.NullInt64,
+) (ItemState, bool, error) {
+	if !feed.Valid || !identifier.Valid {
+		slog.Warn("antennapod: skipping row with missing feed URL or GUID")
+		return ItemState{}, true, nil
+	}
+	feedURL, guid := feed.String, identifier.String
+	if scheme, ok := localAntennaPodFeedScheme(feedURL); ok {
+		slog.Warn("antennapod: skipping local feed row", "scheme", scheme)
+		return ItemState{}, true, nil
+	}
+	parsedFeedURL, err := readSafeFeedURL(feedURL)
+	if err != nil {
+		return ItemState{}, false, fmt.Errorf("%w: %w", ErrAntennaPodInvalidRow, err)
+	}
+	if parsedFeedURL == "" {
+		return ItemState{}, false, fmt.Errorf("%w: empty feed URL", ErrAntennaPodInvalidRow)
+	}
+	// Trim the guid so it matches the Overcast path's GUID handling
+	// (collectState, overcast.go) — the two sources feed the same
+	// feed-URL+GUID replay ledger, so a padded guid must not dodge
+	// duplicate detection against the same GUID from the feed itself.
+	guid = strings.TrimSpace(guid)
+	if guid == "" {
+		return ItemState{}, false, fmt.Errorf("%w: empty guid", ErrAntennaPodInvalidRow)
+	}
+	state := ItemState{FeedURL: parsedFeedURL, GUID: guid, Played: read.Int64 == 1}
+	// A position/duration pair whose ratio falls outside [0, 1] (a corrupt
+	// or truncated row) is treated as absent progress rather than exported
+	// unclamped — the same policy the Overcast path applies to an
+	// out-of-range progress attribute (parseProgressAttr, overcast.go).
+	if position.Valid && duration.Int64 > 0 {
+		progress := float64(position.Int64) / float64(duration.Int64)
+		if progress >= 0 && progress <= 1 {
+			state.Progress = progress
+			state.HasProgress = true
+		}
+	}
+	return state, false, nil
+}
+
+func localAntennaPodFeedScheme(raw string) (string, bool) {
+	trimmed := strings.TrimSpace(raw)
+	for _, prefix := range []string{"content://", "local:"} {
+		if len(trimmed) >= len(prefix) && strings.EqualFold(trimmed[:len(prefix)], prefix) {
+			return strings.TrimSuffix(prefix, "://"), true
+		}
+	}
+	return "", false
 }

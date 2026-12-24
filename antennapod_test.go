@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"testing"
 
+	sdk "github.com/beamfall/plugin-sdk"
 	_ "modernc.org/sqlite"
 )
 
@@ -190,5 +191,52 @@ func TestReadAntennaPodStateWrappedErrors(t *testing.T) {
 	}
 	if _, err := ReadAntennaPodState(context.Background(), emptyGUIDDB); !errors.Is(err, ErrAntennaPodInvalidRow) {
 		t.Fatalf("empty guid: err = %v, want errors.Is ErrAntennaPodInvalidRow", err)
+	}
+}
+
+func TestReadAntennaPodStateNullsAndLocalFeeds(t *testing.T) {
+	dbPath := filepath.Join(t.TempDir(), "antennapod-nulls-local.db")
+	db, err := sql.Open("sqlite", "file:"+dbPath)
+	if err != nil {
+		t.Fatalf("open sqlite: %v", err)
+	}
+	t.Cleanup(func() { _ = db.Close() })
+
+	schema := []string{
+		`CREATE TABLE Feeds (id INTEGER PRIMARY KEY, download_url TEXT)`,
+		`CREATE TABLE FeedItems (id INTEGER PRIMARY KEY, feed INTEGER NOT NULL, item_identifier TEXT, read INTEGER)`,
+		`CREATE TABLE FeedMedia (id INTEGER PRIMARY KEY, feeditem INTEGER NOT NULL, position INTEGER, duration INTEGER)`,
+		`INSERT INTO Feeds(id, download_url) VALUES (1, 'content://com.example/local'), (2, 'local:/podcasts'), (3, 'https://feeds.example.com/ok.xml')`,
+		`INSERT INTO FeedItems(id, feed, item_identifier, read) VALUES (10, 1, 'local-1', 1), (11, 2, 'local-2', 0), (12, 3, 'guid-ok', NULL)`,
+		`INSERT INTO Feeds(id, download_url) VALUES (4, NULL)`,
+		`INSERT INTO FeedItems(id, feed, item_identifier, read) VALUES (13, 4, 'missing-url', 1), (14, 3, NULL, 1)`,
+		`INSERT INTO FeedMedia(id, feeditem, position, duration) VALUES (20, 10, NULL, NULL), (21, 11, 10, 100), (22, 12, NULL, 100), (23, 13, 0, 0), (24, 14, 0, 0)`,
+	}
+	for _, stmt := range schema {
+		if _, err := db.ExecContext(context.Background(), stmt); err != nil {
+			t.Fatalf("seed statement %q failed: %v", stmt, err)
+		}
+	}
+
+	got, err := ReadAntennaPodState(context.Background(), db)
+	if err != nil {
+		t.Fatalf("ReadAntennaPodState returned error: %v", err)
+	}
+	if len(got) != 1 || got[0].GUID != "guid-ok" || got[0].Played || got[0].HasProgress {
+		t.Fatalf("ReadAntennaPodState = %+v, want single guid-ok row", got)
+	}
+
+	var streamed []string
+	err = (antennaPodSource{path: dbPath, categories: []string{sdk.CategoryItemState}}).Stream(context.Background(), "", func(_ context.Context, items []sdk.ForeignItem, _ string) error {
+		for _, item := range items {
+			streamed = append(streamed, item.ItemState.GUID)
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatalf("Stream returned error: %v", err)
+	}
+	if len(streamed) != 1 || streamed[0] != "guid-ok" {
+		t.Fatalf("streamed = %v, want [guid-ok]", streamed)
 	}
 }

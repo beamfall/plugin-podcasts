@@ -158,6 +158,17 @@ func Bundle() sdk.Bundle {
 			{Name: HydratedField, Type: "flag",
 				Label: sdk.LocaleString{"en": "Hydrated", "fr": "Hydraté"}},
 		},
+		LockableMediaFields: []string{
+			"title",
+			"summary",
+			"media.date",
+			"media.duration",
+			"media.guid",
+			"media.season",
+			"media.episode-number",
+			"media.show",
+			"media.description",
+		},
 		// Podcast episodes resume mid-play — the one place the audio
 		// no-resume default is wrong (resume eligibility is declarative,
 		// not a media-class convention).

@@ -212,3 +212,65 @@ func TestResolveDirectoryLink(t *testing.T) {
 		t.Fatalf("lookup without storefront = %v, want %s", failing.hits, want)
 	}
 }
+
+func TestArtworkRejectsLocalHosts(t *testing.T) {
+	for _, host := range []string{"127.0.0.1", "localhost.", "[::1]", "[::ffff:127.0.0.1]", "10.0.0.1", "169.254.169.254", ":80"} {
+		if got := safeArtworkURL("http://" + host + "/art"); got != "" {
+			t.Errorf("unexpected local artwork %q", got)
+		}
+	}
+}
+
+func TestDirectoryNumericArtwork(t *testing.T) {
+	const feed = "https://ok.example/feed.xml"
+	for _, tc := range []struct {
+		host string
+		keep bool
+	}{
+		{"127.1", false}, {"2130706433", false}, {"0x7f000001", false},
+		{"0177.0.0.1", false}, {"0X7F.00.1.:8080", false}, {"127.0.0.0x1", false},
+		{"10.1", false}, {"0xa9fea9fe", false}, {"0", false}, {"127。1", false},
+		{"8.8.8.8", true}, {"127.1.cdn.example", true}, {"0xabc.example", true},
+		{"xn--bcher-kva.example", true}, {"１２７.１", false},
+	} {
+		art := "https://" + tc.host + "/art"
+		want := ""
+		if tc.keep {
+			want = art
+		}
+		for _, provider := range []struct {
+			name  string
+			parse func([]byte) ([]Feed, error)
+			body  string
+		}{
+			{"iTunes", parseITunesResults, `{"results":[{"feedUrl":"` + feed + `","artworkUrl600":"` + art + `"}]}`},
+			{"Podcast Index", parseFeeds, `{"status":"true","feeds":[{"url":"` + feed + `","image":"` + art + `"}]}`},
+		} {
+			feeds, err := provider.parse([]byte(provider.body))
+			if err != nil || len(feeds) != 1 || feeds[0].FeedURL != feed || feeds[0].ArtworkURL != want {
+				t.Errorf("%s host %q: got %+v, %v; want feed %q with artwork %q", provider.name, tc.host, feeds, err, feed, want)
+			}
+		}
+	}
+}
+
+func TestParseITunesResultsDropsUnsafeArtworkKeepsFeed(t *testing.T) {
+	body := `{"results":[
+		{"collectionName":"Bad Art","feedUrl":"https://ok.example/feed.xml","artworkUrl600":"javascript:alert(1)"},
+		{"collectionName":"Cred Art","feedUrl":"https://ok.example/feed2.xml","artworkUrl600":"https://user:pass@cdn.example/art.jpg"},
+		{"collectionName":"Good Art","feedUrl":"https://ok.example/feed3.xml","artworkUrl600":"https://cdn.example/art.jpg"}
+	]}`
+	feeds, err := parseITunesResults([]byte(body))
+	if err != nil {
+		t.Fatalf("parseITunesResults: %v", err)
+	}
+	if len(feeds) != 3 {
+		t.Fatalf("feeds count = %d, want 3", len(feeds))
+	}
+	if feeds[0].ArtworkURL != "" || feeds[1].ArtworkURL != "" {
+		t.Fatalf("unsafe artwork was kept: %+v", feeds[:2])
+	}
+	if feeds[2].ArtworkURL != "https://cdn.example/art.jpg" {
+		t.Fatalf("valid artwork = %q, want https://cdn.example/art.jpg", feeds[2].ArtworkURL)
+	}
+}

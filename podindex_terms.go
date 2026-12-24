@@ -10,9 +10,9 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"math"
 	"math/rand/v2"
 	"slices"
-	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -30,6 +30,11 @@ const (
 	// piMaxInlineWait is the longest wait a search sits through. A longer
 	// Retry-After fails the search and holds the process instead.
 	piMaxInlineWait = 10 * time.Second
+	// piMaxHoldAndCache caps Retry-After, process holdUntil, and in-memory
+	// cache lifetimes so a hostile header cannot overflow time.Duration or
+	// wedge the process-wide client.
+	piMaxHoldAndCache        = 15 * time.Minute
+	piMaxHoldAndCacheSeconds = int64(piMaxHoldAndCache / time.Second)
 	// piCacheEntries bounds the in-memory result cache.
 	piCacheEntries = 256
 )
@@ -209,8 +214,13 @@ func (p *piPolicy) admit() (time.Time, error) {
 	return now, nil
 }
 
-// hold refuses every request in the process until wait has passed.
+// hold refuses every request in the process until wait has passed, capped at
+// piMaxHoldAndCache.
 func (p *piPolicy) hold(wait time.Duration) {
+	if wait <= 0 {
+		return
+	}
+	wait = min(wait, piMaxHoldAndCache)
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	if until := p.now().Add(wait); until.After(p.holdUntil) {
@@ -229,20 +239,18 @@ func (p *piPolicy) backoff(attempt int, header map[string][]string) time.Duratio
 	return wait
 }
 
-// retryAfter reads Retry-After as delay seconds or an HTTP date.
+// retryAfter reads Retry-After as delay seconds or an HTTP date, clamped to
+// piMaxHoldAndCache before converting to time.Duration.
 func retryAfter(header map[string][]string, now time.Time) (time.Duration, bool) {
 	raw := strings.TrimSpace(headerGet(header, "Retry-After"))
 	if raw == "" {
 		return 0, false
 	}
-	if secs, err := strconv.ParseInt(raw, 10, 64); err == nil {
-		if secs < 0 {
-			return 0, false
-		}
-		return time.Duration(secs) * time.Second, true
+	if secs := parseSeconds(raw); secs >= 0 {
+		return time.Duration(min(secs, piMaxHoldAndCacheSeconds)) * time.Second, true
 	}
 	if at, err := parseHTTPDate(raw); err == nil {
-		return max(at.Sub(now), 0), true
+		return min(max(at.Sub(now), 0), piMaxHoldAndCache), true
 	}
 	return 0, false
 }
@@ -328,7 +336,10 @@ func cacheLifetime(header map[string][]string, now time.Time) time.Duration {
 	maxAge, sMaxAge := int64(-1), int64(-1)
 	for _, directive := range strings.Split(strings.Join(headerValues(header, "Cache-Control"), ","), ",") {
 		name, value, _ := strings.Cut(strings.TrimSpace(directive), "=")
-		value = strings.Trim(strings.TrimSpace(value), `"`)
+		value = strings.TrimSpace(value)
+		if len(value) >= 2 && value[0] == '"' && value[len(value)-1] == '"' {
+			value = value[1 : len(value)-1]
+		}
 		switch strings.ToLower(strings.TrimSpace(name)) {
 		case "no-store", "no-cache", "private":
 			return 0
@@ -338,12 +349,20 @@ func cacheLifetime(header map[string][]string, now time.Time) time.Duration {
 			sMaxAge = parseSeconds(value)
 		}
 	}
-	age := time.Duration(max(parseSeconds(headerGet(header, "Age")), 0)) * time.Second
+	ageSecs := max(parseSeconds(headerGet(header, "Age")), 0)
 	switch {
 	case sMaxAge >= 0:
-		return time.Duration(sMaxAge)*time.Second - age
+		delta := min(sMaxAge-ageSecs, piMaxHoldAndCacheSeconds)
+		if delta <= 0 {
+			return 0
+		}
+		return time.Duration(delta) * time.Second
 	case maxAge >= 0:
-		return time.Duration(maxAge)*time.Second - age
+		delta := min(maxAge-ageSecs, piMaxHoldAndCacheSeconds)
+		if delta <= 0 {
+			return 0
+		}
+		return time.Duration(delta) * time.Second
 	}
 	rawExpires := headerGet(header, "Expires")
 	if rawExpires == "" {
@@ -357,14 +376,36 @@ func cacheLifetime(header map[string][]string, now time.Time) time.Duration {
 	if date, err := parseHTTPDate(headerGet(header, "Date")); err == nil {
 		base = date
 	}
-	return expires.Sub(base) - age
+	const maxDurationSecs = math.MaxInt64 / int64(time.Second)
+	if ageSecs > maxDurationSecs {
+		return 0
+	}
+	age := time.Duration(ageSecs) * time.Second
+	lifetime := expires.Sub(base)
+	if lifetime <= age {
+		return 0
+	}
+	return min(lifetime-age, piMaxHoldAndCache)
 }
 
-// parseSeconds reads a non-negative delta-seconds value, or -1.
+// parseSeconds saturates decimal delta-seconds at MaxInt64 before Age
+// subtraction. Keep checking digits after overflow; malformed input returns -1.
 func parseSeconds(raw string) int64 {
-	n, err := strconv.ParseInt(strings.TrimSpace(raw), 10, 64)
-	if err != nil || n < 0 {
+	raw = strings.TrimSpace(raw)
+	if raw == "" {
 		return -1
+	}
+	var n int64
+	for _, c := range raw {
+		if c < '0' || c > '9' {
+			return -1
+		}
+		digit := int64(c - '0')
+		if n > (math.MaxInt64-digit)/10 {
+			n = math.MaxInt64
+		} else {
+			n = n*10 + digit
+		}
 	}
 	return n
 }
