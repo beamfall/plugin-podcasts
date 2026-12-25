@@ -288,6 +288,16 @@ func convertOutline(in opmlOutline) (Outline, error) {
 		}
 		out.XMLURL = parsed
 	}
+	if out.HTMLURL != "" {
+		// HTMLURL is optional display metadata; drop unsafe schemes or invalid
+		// values instead of failing the subscription import.
+		parsed, err := readSafeFeedURL(out.HTMLURL)
+		if err != nil {
+			out.HTMLURL = ""
+		} else {
+			out.HTMLURL = parsed
+		}
+	}
 	if len(in.Outlines) > 0 {
 		out.Children = make([]Outline, 0, len(in.Outlines))
 		for _, child := range in.Outlines {
