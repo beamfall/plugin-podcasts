@@ -557,3 +557,37 @@ func TestOPMLParsersReadLatin1(t *testing.T) {
 		t.Fatal("ParseOPML accepted an unsupported encoding")
 	}
 }
+
+func TestParseOPMLClearsUnsafeHTMLURL(t *testing.T) {
+	cases := []struct {
+		name    string
+		htmlURL string
+		want    string
+	}{
+		{name: "https", htmlURL: "https://example.test/show", want: "https://example.test/show"},
+		{name: "http", htmlURL: "http://example.test/show", want: "http://example.test/show"},
+		{name: "trimmed https", htmlURL: "  https://example.test/show  ", want: "https://example.test/show"},
+		{name: "javascript", htmlURL: "javascript:alert(1)", want: ""},
+		{name: "uppercase javascript", htmlURL: "JAVASCRIPT:alert(1)", want: ""},
+		{name: "data", htmlURL: "data:text/html,<script>alert(1)</script>", want: ""},
+		{name: "file", htmlURL: "file:///etc/passwd", want: ""},
+		{name: "embedded credentials", htmlURL: "https://user:secret@example.test/show", want: ""},
+		{name: "relative", htmlURL: "/show", want: ""},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			input := `<opml version="2.0"><body><outline text="Show" xmlUrl="https://feeds.example.test/a.xml" htmlUrl="` +
+				strings.ReplaceAll(strings.ReplaceAll(tc.htmlURL, "<", "&lt;"), ">", "&gt;") + `"/></body></opml>`
+			doc, err := ParseOPML(strings.NewReader(input))
+			if err != nil {
+				t.Fatalf("ParseOPML(%q) returned unexpected error: %v", tc.htmlURL, err)
+			}
+			if len(doc.Outlines) != 1 || doc.Outlines[0].HTMLURL != tc.want {
+				t.Fatalf("HTMLURL = %q, want %q", doc.Outlines[0].HTMLURL, tc.want)
+			}
+			if doc.Outlines[0].XMLURL != "https://feeds.example.test/a.xml" {
+				t.Fatalf("XMLURL = %q, want preserved feed URL", doc.Outlines[0].XMLURL)
+			}
+		})
+	}
+}
