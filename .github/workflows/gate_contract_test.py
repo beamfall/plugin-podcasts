@@ -73,7 +73,7 @@ JOB_SPECS = {
                 "run": "python3 .github/workflows/coverage_gate.py",
             },
             "golangci-lint": {
-                "uses": "golangci/golangci-lint-action@ba0d7d2ec06a0ea1cb5fa41b2e4a3ab91d21278a # v9.3.0",
+                "uses": "golangci/golangci-lint-action@7ea8a6a1a5d2fe712d3dd4b2c555144a110eb5b6 # v10.0.0",
                 "with": {
                     "version": "v2.15.0",
                     "working-directory": "beamfall-plugin-podcasts",
@@ -452,7 +452,7 @@ class GateContractTest(unittest.TestCase):
             ("gate contracts", "working-directory", "run", "script/gate.sh contracts"),
             ("govulncheck", "working-directory", "run", "go -C tools tool govulncheck -C .. ./..."),
             ("tests and per-package coverage", "working-directory", "run", "python3 .github/workflows/coverage_gate.py"),
-            ("golangci-lint", "uses", "uses", "golangci/golangci-lint-action@ba0d7d2ec06a0ea1cb5fa41b2e4a3ab91d21278a # v9.3.0"),
+            ("golangci-lint", "uses", "uses", "golangci/golangci-lint-action@7ea8a6a1a5d2fe712d3dd4b2c555144a110eb5b6 # v10.0.0"),
             ("race", "working-directory", "run", "script/gate.sh race"),
             ("Require fast and race jobs", "env", None, None),
             ("bounded OPML fuzz", "working-directory", "run", "script/gate.sh fuzz"),
